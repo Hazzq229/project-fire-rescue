@@ -147,7 +147,7 @@ MonoBehaviour:
   state: 0
   ignitionPoint: 45.5
   burningPoint: 60
-  firePrefab: {fileID: 8179677174226484149, guid: b35d065ce049f794fb4fee96a2a5863d,
+  firePrefab: {fileID: 7139294791489025447, guid: 94f4f5dc125e3b547947fe4a8db6bc1e,
     type: 3}
 --- !u!54 &3849040963894680580
 Rigidbody:
@@ -191,6 +191,7 @@ MonoBehaviour:
   targetRenderer: {fileID: 8889593040400559520}
   normalMaterial: {fileID: 2100000, guid: 4ee372e6cbccc4944aae4abdb9943b17, type: 2}
   glowMaterial: {fileID: 2100000, guid: 8b04aa3cca1a5734695cabd4c2ad00ef, type: 2}
+  interactionUI: {fileID: 0}
   playerLayer:
     serializedVersion: 2
     m_Bits: 0

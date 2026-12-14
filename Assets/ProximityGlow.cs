@@ -1,3 +1,4 @@
+using HInteractions;
 using UnityEngine;
 
 public class ProximityGlow : MonoBehaviour
@@ -15,6 +16,8 @@ public class ProximityGlow : MonoBehaviour
     public float interactionRadius = 2f;
 
     private bool isGlowing;
+    private bool isHeld;
+    private Liftable liftable;
 
     void Awake()
     {
@@ -26,6 +29,19 @@ public class ProximityGlow : MonoBehaviour
 
     void Update()
     {
+        // AdaptiveSceneProps can add Liftable after this component's Awake.
+        if (liftable == null)
+            liftable = GetComponentInParent<Liftable>();
+
+        // IsLifted only becomes true when a holder has successfully picked up the object.
+        if (liftable != null ? liftable.IsLifted : isHeld)
+        {
+            if (isGlowing)
+                SetInteractionState(false);
+
+            return;
+        }
+
         bool playerNearby = Physics.CheckSphere(
             transform.position,
             interactionRadius,
@@ -36,14 +52,14 @@ public class ProximityGlow : MonoBehaviour
         if (playerNearby == isGlowing)
             return;
 
-        isGlowing = playerNearby;
-
-        SetInteractionState(isGlowing);
+        SetInteractionState(playerNearby);
     }
 
     void SetInteractionState(bool active)
     {
-        // Mengatur material glow
+        isGlowing = active;
+
+        // Mengatur material
         if (targetRenderer != null)
         {
             Material selectedMaterial = active
@@ -54,15 +70,26 @@ public class ProximityGlow : MonoBehaviour
                 targetRenderer.sharedMaterial = selectedMaterial;
         }
 
-        // Mengatur UI indikator interaksi
+        // Mengatur UI indikator
         if (interactionUI != null)
             interactionUI.SetActive(active);
     }
 
+    // Dipanggil ketika barang berhasil diambil
+    public void OnPickedUp()
+    {
+        isHeld = true;
+        SetInteractionState(false);
+    }
+
+    // Dipanggil ketika barang dilepaskan
+    public void OnDropped()
+    {
+        isHeld = false;
+    }
+
     void OnDisable()
     {
-        isGlowing = false;
-
         SetInteractionState(false);
     }
 

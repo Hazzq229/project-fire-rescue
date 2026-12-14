@@ -5,6 +5,7 @@ using UnityEngine;
 public class Fire : MonoBehaviour
 {
     private static readonly HashSet<Fire> enabledFires = new HashSet<Fire>();
+    private static GameObject intensityBarPrefab;
     private const float MinimumSurvivorHeatRate = 6f;
 
     [SerializeField, Range(0f, 1000f)] private float ignitionRate = 20f;
@@ -20,11 +21,17 @@ public class Fire : MonoBehaviour
 
     private bool isLit = true;
     private Collider heatSource;
+    private FireIntensityBar intensityBar;
     private bool HasActiveHeat => isLit && isActiveAndEnabled && currentIntensity > 0f;
 
     private void Awake() => heatSource = GetComponent<Collider>();
     private void OnEnable() => enabledFires.Add(this);
-    private void OnDisable() => enabledFires.Remove(this);
+    private void OnDisable()
+    {
+        enabledFires.Remove(this);
+        if (intensityBar)
+            intensityBar.gameObject.SetActive(false);
+    }
 
     public static bool TryGetClosestActive(Vector3 point, float radius, out Vector3 position)
     {
@@ -111,6 +118,9 @@ public class Fire : MonoBehaviour
 
     public bool TryExtinguish(float amount)
     {
+        if (!isLit) return true;
+        if (amount <= 0f || !isActiveAndEnabled) return false;
+
         nextRegenTime = Time.time + regenDelay;
 
         currentIntensity -= amount;
@@ -122,6 +132,18 @@ public class Fire : MonoBehaviour
             Die();
             return true;
         }
+
+        if (!intensityBar)
+        {
+            if (!intensityBarPrefab)
+                intensityBarPrefab = Resources.Load<GameObject>("FireIntensityBar");
+
+            if (intensityBarPrefab)
+                intensityBar = Instantiate(intensityBarPrefab, transform).GetComponent<FireIntensityBar>();
+        }
+
+        if (intensityBar)
+            intensityBar.ShowAfterWaterHit(this, heatSource);
 
         return false;
     }

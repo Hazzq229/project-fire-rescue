@@ -771,3 +771,11 @@ This document records user feedback, architectural decisions, past corrections, 
 - Feedback: Global Volume effects appeared on NPC icons in Scene View while the icons looked correct in Game View.
 - Rule: Check the Scene View camera's image effects and the gameplay camera stack separately before recommending changes to UI assets.
 
+### [2026-12-14] Fire prefab variants
+- Feedback: Ask before creating new fire prefab variants. The user prefers reusing the existing Mini Fire.
+- Rule: Confirm new prefab variants with the user before creating them in this project.
+
+### [2026-12-14] SSRed playback
+- Feedback: The sliced SSRed animation did not match the intended result. The user asked how to use MP4 playback instead.
+- Rule: When confirming sprite playback, inspect the visual result in addition to checking frame indices.
+

@@ -2226,6 +2226,12 @@ MonoBehaviour:
   lineOfSightObstacleMask:
     serializedVersion: 2
     m_Bits: 4294967295
+  detectTouchingBurningObjects: 1
+  detectBurningHeldObject: 1
+  detectBurningPendingPickup: 0
+  damageOnIgnitedObjects: 1
+  damageOnBurningObjects: 1
+  propagateHeldBurningHitToCoopPartners: 1
   maxFireHits: 4
   damageRecheckDelayMs: 600
   healIntervalSeconds: 4
