@@ -1651,6 +1651,9 @@ GameObject:
   - component: {fileID: 7937544792824903767}
   - component: {fileID: 7337170086104439440}
   - component: {fileID: 2165934913866387659}
+  - component: {fileID: 135131453184808532}
+  - component: {fileID: 1714577542470239708}
+  - component: {fileID: 5730544650500830957}
   m_Layer: 14
   m_Name: Player
   m_TagString: Untagged
@@ -2142,6 +2145,93 @@ MonoBehaviour:
   shoulderEuler: {x: 55, y: 0, z: 0}
   leftSupport: {x: -0.06, y: -0.32, z: -0.12}
   rightSupport: {x: -0.06, y: -0.32, z: -0.48}
+--- !u!114 &135131453184808532
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3262524259311146716}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c51b55982e6194340b1c9448bdc9586b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  countdownPrefab: {fileID: 0}
+  worldSpaceUiLayerName: WorldSpace UI
+  fallbackLayerIndex: 17
+  fontAssetOverride: {fileID: 0}
+  fontSize: 110
+  textColor: {r: 1, g: 0.35, b: 0.2, a: 1}
+  worldScale: 0.01
+  canvasSortingOrder: 100
+  tickPunchScale: 1.28
+  tickPunchDuration: 0.18
+--- !u!114 &1714577542470239708
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3262524259311146716}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d8ae24fc8047f4148b8674d8bcc46f9c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  visualRootOverride: {fileID: 0}
+  hidePlayerIndicatorsWhileDead: 1
+  hitFlashColor: {r: 1, g: 0.2, b: 0.2, a: 1}
+  hitEmissionColor: {r: 0.8, g: 0.08, b: 0.08, a: 1}
+  hitFlashDuration: 0.22
+  hitMotionDuration: 0.22
+  hopHeight: 0.18
+  hitRollDegrees: 14
+  hitPitchDegrees: -6
+  audioSource: {fileID: 0}
+  hitSfx: {fileID: 0}
+  deathSfx: {fileID: 0}
+  respawnSfx: {fileID: 0}
+  sfxVolume: 0.85
+  hitVfxPrefab: {fileID: 0}
+  deathVfxPrefab: {fileID: 0}
+  respawnVfxPrefab: {fileID: 0}
+  vfxSpawnOffset: {x: 0, y: 0.8, z: 0}
+--- !u!114 &5730544650500830957
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3262524259311146716}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae6ab7a0aaa544940a860161eb5d0fc8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  bodyCollider: {fileID: 0}
+  playerRigidbody: {fileID: 0}
+  playerController: {fileID: 0}
+  interactionController: {fileID: 0}
+  doorInteractionController: {fileID: 0}
+  visualFeedback: {fileID: 0}
+  respawnCountdownUI: {fileID: 0}
+  customSpawnPoint: {fileID: 0}
+  fireLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  contactPadding: 0.05
+  minActiveFireIntensity: 0.05
+  checkLineOfSight: 1
+  lineOfSightObstacleMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  maxFireHits: 4
+  damageRecheckDelayMs: 600
+  healIntervalSeconds: 4
+  respawnDelaySeconds: 3
+  countdownHeightOffset: 1.9
+  drawDetectionGizmos: 0
 --- !u!1 &3366772984664757800
 GameObject:
   m_ObjectHideFlags: 0

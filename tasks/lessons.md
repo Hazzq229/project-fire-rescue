@@ -1,5 +1,16 @@
 # Project Lessons & Self-Improvement Log
 
+### [2026-12-14] Standalone Modular Player Fire Hazard System (Force Drop, Gradual Recovery, Respawn Countdown)
+
+- **Scope & Constraints**: Implemented standalone modular scripts under `Assets/Scripts/PlayerHazard/` (`DisasterSquad.PlayerHazard`, no new `.asmdef`, 0 edits to existing gameplay scripts, attached to `Assets/Prefabs/Player.prefab` and inherited by `Assets/Prefabs/Player_Kucing.prefab`).
+- **Traps caught & fixed during verification**:
+  1. Calling `go.AddComponent<Canvas>()` on a newly created runtime `GameObject` destroys its original `Transform` and replaces it with a `RectTransform`. Caching `_instanceTransform = _instance.transform` *before* `AddComponent<Canvas>()` caused a `MissingReferenceException` on `Hide()` during respawn/teardown. Fix: cache `_instanceTransform` strictly *after* `AddComponent<Canvas>()` and guard `_instanceTransform != null`.
+  2. In EditMode `[UnityTest]` coroutines that `yield return new EnterPlayMode()`, local variables declared in the outer method and captured by a lambda (`() => ...`) hoist the C# display class (`<>c__DisplayClass`) *before* `EnterPlayMode()`, which is dropped to `null` by Unity's domain-reload serializer. Fix: place post-`EnterPlayMode()` test logic in an inner `IEnumerator` helper invoked after `yield return new EnterPlayMode();`.
+  3. Switching a `Continuous` `Rigidbody` to `isKinematic = true` in Unity 2022.3 logs a PhysX warning; always switch to `CollisionDetectionMode.Discrete` before `isKinematic = true`, and restore `isKinematic = false` before restoring `Continuous`.
+  4. `CharacterModelAnimatorMirror` and `FreeWalkFootContacts` both mutate `CharacterAppearance.localPosition` in `LateUpdate(0)`, while `CharacterRigidHeadFollower` syncs Rubah's rigid helmet in `LateUpdate(+10000)`. Applying visual hop/tilt in `LateUpdate(+500)` and reversing the exact delta in `Update()` gives zero drift across repeated hits while keeping Rubah's helmet synced and leaving `Rigidbody.position.y` untouched.
+- **Verification**: Unity MCP job `8266c3ce99fd4f10bbb6097e174718f4` passed **8/8** `PlayerFireHazardTests`, regression job `7a10a6c5a0b64e7f9e3dfeea5d225652` passed **1/1** `AdaptiveInteractionContextTests.RepeatedReadsReuseResultsAndBindingsWithoutDelayingLiveChanges`, Console reported **0 errors / 0 warnings**, and `git diff --name-only` confirmed zero existing runtime scripts modified.
+- **Rule**: Whenever building runtime World-Space UI with `AddComponent<Canvas>()`, cache `transform`/`RectTransform` strictly after adding `Canvas`; and in EditMode `[UnityTest]` methods using `EnterPlayMode()`, always delegate post-`EnterPlayMode` assertions/lambdas into a separate `IEnumerator` called after `EnterPlayMode()`.
+
 ### [2026-12-12] Stationary pickup must not displace the carrier
 
 - A stationary Rubah moved 2.584 m horizontally during the normal Demo bin pickup. Stable attachment fits a kinematic load to the hands while its solid collider was still resolving contacts with the dynamic carrier. Moving the carrier also moved the parented load. The adaptive context and IK targets were valid even while the whole character drifted.
