@@ -756,3 +756,7 @@ This document records user feedback, architectural decisions, past corrections, 
 - Feedback: Do not assign all twelve animation principles to players by default. Mark only principles with a concrete planned use and explain each character's selection.
 - Rule: Separate proposed animation uses from verified implementation; keep player selections consistent and base NPC differences on specified motion rather than species alone.
 
+### [2026-12-12] World-space UI in Scene View
+- Feedback: Global Volume effects appeared on NPC icons in Scene View while the icons looked correct in Game View.
+- Rule: Check the Scene View camera's image effects and the gameplay camera stack separately before recommending changes to UI assets.
+

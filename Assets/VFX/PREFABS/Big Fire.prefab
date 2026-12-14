@@ -9789,6 +9789,8 @@ GameObject:
   - component: {fileID: 9172743061635373335}
   - component: {fileID: 5177342992230566103}
   - component: {fileID: 5915792510392552068}
+  - component: {fileID: 7633078608470184506}
+  - component: {fileID: 8873670342834728395}
   m_Layer: 0
   m_Name: Big Fire
   m_TagString: Untagged
@@ -14611,3 +14613,44 @@ ParticleSystemRenderer:
   m_MeshWeighting2: 1
   m_MeshWeighting3: 1
   m_MaskInteraction: 0
+--- !u!65 &7633078608470184506
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7180710564302415479}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1, y: 1, z: 1}
+  m_Center: {x: 0, y: 0.5, z: 0}
+--- !u!114 &8873670342834728395
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7180710564302415479}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2a1ba25ce5fba98aaba907877e070492, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  ignitionRate: 20
+  currentIntensity: 1
+  regenDelay: 2.5
+  regenRate: 0.1
+  fireParticleSystems:
+  - {fileID: 1120174833434343304, guid: 94f4f5dc125e3b547947fe4a8db6bc1e, type: 3}
+  - {fileID: 3756112657975875243, guid: 94f4f5dc125e3b547947fe4a8db6bc1e, type: 3}
+  - {fileID: 7650727662234985418, guid: 94f4f5dc125e3b547947fe4a8db6bc1e, type: 3}
