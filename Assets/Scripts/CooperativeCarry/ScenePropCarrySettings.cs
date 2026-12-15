@@ -10,6 +10,7 @@ namespace TA.AdaptiveAnimation
     public sealed class ScenePropCarrySettings : MonoBehaviour
     {
         [SerializeField, Min(0f)] private float weightKg = 5f;
+        [SerializeField] private bool canBeLifted = true;
         [SerializeField] private bool requiresTwoPlayers;
         [Tooltip("Box Bounds: kontak pada bounds. Box Surface: kontak pada mesh readable. Manual Single: dua titik permukaan lokal untuk carry satu player, tanpa auto fit.")]
         [SerializeField] private ScenePropGripKind gripKind;
@@ -25,6 +26,7 @@ namespace TA.AdaptiveAnimation
         [SerializeField] private ScenePropPushMode pushMode;
 
         public float WeightKg => Mathf.Max(0f, weightKg);
+        public bool CanBeLifted => canBeLifted;
         public bool RequiresTwoPlayers => requiresTwoPlayers;
         public ScenePropGripKind GripKind => gripKind;
         public Vector3 ManualGripA => transform.TransformPoint(manualGripA);

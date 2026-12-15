@@ -1,4 +1,5 @@
 using HInteractions;
+using TA.AdaptiveAnimation;
 using UnityEngine;
 
 public class ProximityGlow : MonoBehaviour
@@ -13,11 +14,19 @@ public class ProximityGlow : MonoBehaviour
 
     [Header("Detection Settings")]
     public LayerMask playerLayer;
-    public float interactionRadius = 2f;
+    [Min(0f)] public float interactionRadius = 2f;
 
     private bool isGlowing;
     private bool isHeld;
+    private bool showInteractionUI = true;
     private Liftable liftable;
+    private CooperativeCarryObject cooperativeCarry;
+    private CooperativePropPrompt cooperativePrompt;
+    private BoxCollider cooperativeShape;
+    private int cooperativePlayerMask;
+
+    private Vector3 CooperativeDetectionHalfExtents(Vector3 size) =>
+        size * .5f + Vector3.one * Mathf.Max(0f, interactionRadius);
 
     void Awake()
     {
@@ -33,21 +42,23 @@ public class ProximityGlow : MonoBehaviour
         if (liftable == null)
             liftable = GetComponentInParent<Liftable>();
 
-        // IsLifted only becomes true when a holder has successfully picked up the object.
-        if (liftable != null ? liftable.IsLifted : isHeld)
+        bool playerNearby;
+        if (cooperativePrompt)
         {
-            if (isGlowing)
-                SetInteractionState(false);
-
-            return;
+            bool ready = cooperativeCarry.isActiveAndEnabled;
+            bool waiting = ready && cooperativeCarry.State == CooperativeCarryState.WaitingForPartner;
+            playerNearby = ready && cooperativeCarry.State == CooperativeCarryState.Idle &&
+                Physics.CheckBox(cooperativeShape.transform.TransformPoint(cooperativeShape.center),
+                    CooperativeDetectionHalfExtents(cooperativeShape.size),
+                    cooperativeShape.transform.rotation, cooperativePlayerMask, QueryTriggerInteraction.Ignore);
+            cooperativePrompt.SetVisible(playerNearby || waiting, waiting);
         }
-
-        bool playerNearby = Physics.CheckSphere(
-            transform.position,
-            interactionRadius,
-            playerLayer,
-            QueryTriggerInteraction.Collide
-        );
+        else
+        {
+            bool held = liftable != null ? liftable.IsLifted : isHeld;
+            playerNearby = !held && playerLayer.value != 0 && Physics.CheckSphere(transform.position, interactionRadius, playerLayer,
+                QueryTriggerInteraction.Collide);
+        }
 
         if (playerNearby == isGlowing)
             return;
@@ -71,8 +82,26 @@ public class ProximityGlow : MonoBehaviour
         }
 
         // Mengatur UI indikator
-        if (interactionUI != null)
+        if (interactionUI != null && showInteractionUI)
             interactionUI.SetActive(active);
+    }
+
+    public void UseCooperativePrompt()
+    {
+        showInteractionUI = false;
+        if (interactionUI != null)
+            interactionUI.SetActive(false);
+    }
+
+    internal void BindCooperativePrompt(CooperativeCarryObject carry, BoxCollider shape, CooperativePropPrompt prompt,
+        int playerReferenceLayer)
+    {
+        cooperativeCarry = carry;
+        cooperativeShape = shape;
+        cooperativePrompt = prompt;
+        cooperativePlayerMask = playerLayer.value | (1 << playerReferenceLayer) |
+            LayerMask.GetMask("PlayerBody", "Character", "Character 2");
+        UseCooperativePrompt();
     }
 
     // Dipanggil ketika barang berhasil diambil
@@ -90,6 +119,8 @@ public class ProximityGlow : MonoBehaviour
 
     void OnDisable()
     {
+        if (cooperativePrompt)
+            cooperativePrompt.SetVisible(false, false);
         SetInteractionState(false);
     }
 
@@ -97,9 +128,39 @@ public class ProximityGlow : MonoBehaviour
     {
         Gizmos.color = Color.yellow;
 
+        if (cooperativeShape)
+        {
+            Transform shape = cooperativeShape.transform;
+            DrawCooperativeGizmo(shape.TransformPoint(cooperativeShape.center), shape.rotation, cooperativeShape.size);
+            return;
+        }
+
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            var settings = GetComponentInParent<ScenePropCarrySettings>();
+            if (settings && !settings.CanBeLifted) return;
+            foreach (var adapter in FindObjectsOfType<AdaptiveSceneProps>())
+            {
+                if (adapter.gameObject.scene != gameObject.scene || !adapter.TryGetCooperativePreview(transform,
+                    out var center, out var rotation, out var size)) continue;
+                DrawCooperativeGizmo(center, rotation, size);
+                return;
+            }
+        }
+#endif
+
         Gizmos.DrawWireSphere(
             transform.position,
             interactionRadius
         );
+    }
+
+    private void DrawCooperativeGizmo(Vector3 center, Quaternion rotation, Vector3 size)
+    {
+        Matrix4x4 previous = Gizmos.matrix;
+        Gizmos.matrix = Matrix4x4.TRS(center, rotation, Vector3.one);
+        Gizmos.DrawWireCube(Vector3.zero, CooperativeDetectionHalfExtents(size) * 2f);
+        Gizmos.matrix = previous;
     }
 }

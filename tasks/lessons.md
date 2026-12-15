@@ -779,3 +779,11 @@ This document records user feedback, architectural decisions, past corrections, 
 - Feedback: The sliced SSRed animation did not match the intended result. The user asked how to use MP4 playback instead.
 - Rule: When confirming sprite playback, inspect the visual result in addition to checking frame indices.
 
+### [2026-12-14] Cooperative carry popup
+- Feedback: Use an icon without a text caption for the cooperative carry popup, including while waiting for a partner.
+- Rule: Reuse ProximityGlow for visibility and ItemHeadUI for camera facing on carry indicators.
+- Feedback: An authored ItemHeadUI showed an empty Target Renderer in Edit Mode even though runtime code filled it.
+- Rule: Wire the renderer on authored popup prefabs so the reference is visible in the Inspector before Play Mode.
+- Feedback: A cooperative prop popup appeared outside its configured proximity range.
+- Rule: Use the authored interaction radius for cooperative detection and draw the actual detection shape in Play Mode.
+

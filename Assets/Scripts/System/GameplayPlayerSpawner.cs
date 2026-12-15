@@ -80,6 +80,23 @@ public class GameplayPlayerSpawner : MonoBehaviour
                 adapter.BindPlayerReference(reference);
     }
 
+#if UNITY_EDITOR
+    internal CapsuleCollider GetPreviewPlayerCollider()
+    {
+        for (int i = 0; i < _spawnedPlayers.Length; i++)
+        {
+            var slot = LocalCoopSession.GetPlayer(i);
+            int index = slot != null && slot.IsJoined ? slot.CharacterIndex : 0;
+            if (characterPrefabs == null || index < 0 || index >= characterPrefabs.Length || !characterPrefabs[index])
+                continue;
+            var prefab = i == 1 && player2PrefabOverride ? player2PrefabOverride : characterPrefabs[index];
+            if (prefab.TryGetComponent<CapsuleCollider>(out var collider))
+                return collider;
+        }
+        return null;
+    }
+#endif
+
     private void AssignWallOcclusionTargets()
     {
         if(!wallOcclusionController)
