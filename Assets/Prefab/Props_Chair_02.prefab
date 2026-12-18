@@ -83,6 +83,10 @@ PrefabInstance:
         type: 3}
       insertIndex: -1
       addedObject: {fileID: 1054214227366947217}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 71186e6c9da4eba408860fde67a6c477,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8537781466158863493}
   m_SourcePrefab: {fileID: 100100000, guid: 71186e6c9da4eba408860fde67a6c477, type: 3}
 --- !u!1 &3377406182714488002 stripped
 GameObject:
@@ -174,3 +178,28 @@ MonoBehaviour:
   burningPoint: 36.4
   firePrefab: {fileID: 4258803748790404457, guid: cdf77be4ae05b7bb2b7d75c6e35ff375,
     type: 3}
+--- !u!114 &8537781466158863493
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3377406182714488002}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af9315144911899458dc0837a4e915c7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  targetRenderer: {fileID: 3881550336892605719}
+  normalMaterial: {fileID: 2100000, guid: 4ee372e6cbccc4944aae4abdb9943b17, type: 2}
+  glowMaterial: {fileID: 2100000, guid: 8b04aa3cca1a5734695cabd4c2ad00ef, type: 2}
+  playerLayer:
+    serializedVersion: 2
+    m_Bits: 0
+  interactionRadius: 0.3
+--- !u!23 &3881550336892605719 stripped
+MeshRenderer:
+  m_CorrespondingSourceObject: {fileID: -7511558181221131132, guid: 71186e6c9da4eba408860fde67a6c477,
+    type: 3}
+  m_PrefabInstance: {fileID: 2458856366700923283}
+  m_PrefabAsset: {fileID: 0}

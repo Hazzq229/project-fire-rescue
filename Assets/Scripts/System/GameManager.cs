@@ -36,7 +36,8 @@ public class GameManager : MonoBehaviour
     public TextMeshProUGUI stateText;
     public TextMeshProUGUI damageText;
     public Slider damageSlider;
-    public TextMeshProUGUI victimText;
+    public TextMeshProUGUI victimRescuedText;
+    public TextMeshProUGUI totalVictimText;
 
 
     private void Awake()
@@ -60,6 +61,7 @@ public class GameManager : MonoBehaviour
         {
             CheckActiveFire();
             ApplyFireDamage();
+            if (CurrentState != GameState.Playing) return;
             UpdateUI();
             CheckWinCondition();
         }
@@ -171,7 +173,7 @@ public class GameManager : MonoBehaviour
             damageSlider.value = currentFireDamage;
         }
 
-        if (victimText != null)
+        if (victimRescuedText != null)
         {
             int safeVictimsCount = 0;
             foreach (VictimAI victim in activeVictims)
@@ -181,7 +183,8 @@ public class GameManager : MonoBehaviour
                     safeVictimsCount++;
                 }
             }
-            victimText.text = $"{safeVictimsCount} / {activeVictims.Count}";
+            victimRescuedText.text = $"{safeVictimsCount}";
+            totalVictimText.text = $"/ {activeVictims.Count}";
         }
     }
 }

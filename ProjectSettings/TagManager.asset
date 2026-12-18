@@ -3,12 +3,14 @@
 --- !u!78 &1
 TagManager:
   serializedVersion: 2
-  tags: []
+  tags:
+  - Victim
+  - Fading Wall
   layers:
   - Default
   - TransparentFX
   - Ignore Raycast
-  - Wall
+  - 
   - Water
   - UI
   - Interactable
@@ -16,15 +18,13 @@ TagManager:
   - Kamera 2
   - Road
   - vlight
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
+  - PlayerBody
+  - HeldObject
+  - PickupSensor
+  - Character
+  - Character 2
+  - Wall
+  - WorldSpace UI
   - 
   - 
   - 
