@@ -37,7 +37,6 @@ ExportedObj/
 *.csproj
 *.unityproj
 *.sln
-*.slnx
 *.suo
 *.tmp
 *.user
@@ -74,13 +73,3 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
-
-# Non-Unity documentation, reports, and local task files (keep tasks/lessons.md)
-/[Dd]ocs/
-/[Tt]asks/*
-!/[Tt]asks/lessons.md
-*.docx
-*.pptx
-*.xlsx
-*.mmd
-~$*

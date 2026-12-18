@@ -32,68 +32,71 @@ public partial class VLight : MonoBehaviour
 			far = spotRange;
 		}
 		
-		cam.backgroundColor = Color.red;
-		cam.clearFlags = CameraClearFlags.SolidColor;
-		cam.depthTextureMode = DepthTextureMode.None;
-		cam.renderingPath = RenderingPath.VertexLit;
-
-		var bakedShadowMap = CreateBakedShadowTexture(lightType);
-
-		if(RenderDepthShader != null)
+		if(SystemInfo.supportsImageEffects)
 		{
-			switch(lightType)
-			{
-			case LightTypes.Spot:
-			case LightTypes.Orthographic:
-				var tempShadowMap = RenderTexture.GetTemporary(shadowMapRes, shadowMapRes, 1, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
-				cam.targetTexture = tempShadowMap;
-				cam.projectionMatrix = CalculateProjectionMatrix();
-				cam.RenderWithShader(RenderDepthShader, "RenderType");
+			cam.backgroundColor = Color.red;
+			cam.clearFlags = CameraClearFlags.SolidColor;
+			cam.depthTextureMode = DepthTextureMode.None;
+			cam.renderingPath = RenderingPath.VertexLit;
+			
+			var bakedShadowMap = CreateBakedShadowTexture(lightType);
 
-				//Blur the result
-				var pingPong = RenderTexture.GetTemporary(shadowMapRes, shadowMapRes, 0);
-				pingPong.DiscardContents();
-				PostMaterial.SetFloat("_BlurSize", shadowBlurSize);
-				for(int i = 0; i < shadowBlurPasses; i++)
+			if(RenderDepthShader != null)
+			{
+				switch(lightType)
 				{
-					Graphics.Blit(tempShadowMap, pingPong, PostMaterial, 1);
-					tempShadowMap.DiscardContents();
-					Graphics.Blit(pingPong, tempShadowMap, PostMaterial, 2);
+				case LightTypes.Spot:
+				case LightTypes.Orthographic:
+					var tempShadowMap = RenderTexture.GetTemporary(shadowMapRes, shadowMapRes, 1, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+					cam.targetTexture = tempShadowMap;
+					cam.projectionMatrix = CalculateProjectionMatrix();
+					cam.RenderWithShader(RenderDepthShader, "RenderType");
+					
+					//Blur the result
+					var pingPong = RenderTexture.GetTemporary(shadowMapRes, shadowMapRes, 0);
 					pingPong.DiscardContents();
+					PostMaterial.SetFloat("_BlurSize", shadowBlurSize);
+					for(int i = 0; i < shadowBlurPasses; i++)
+					{
+						Graphics.Blit(tempShadowMap, pingPong, PostMaterial, 1);
+						tempShadowMap.DiscardContents();
+						Graphics.Blit(pingPong, tempShadowMap, PostMaterial, 2);
+						pingPong.DiscardContents();
+					}
+
+					RenderTexture.active = tempShadowMap;
+
+					var tex = bakedShadowMap as Texture2D;
+					tex.ReadPixels(new Rect(0, 0, shadowMapRes, shadowMapRes), 0, 0);
+					tex.Apply();
+					spotShadow = tex;
+
+					RenderTexture.active = null;
+					RenderTexture.ReleaseTemporary(tempShadowMap);
+					RenderTexture.ReleaseTemporary(pingPong);
+					
+					break;
+				case LightTypes.Point:
+					cam.projectionMatrix = Matrix4x4.Perspective(90, 1.0f, 0.1f, far);
+					cam.SetReplacementShader(RenderDepthShader, "RenderType");
+					cam.RenderToCubemap(bakedShadowMap as Cubemap, 63);
+					cam.ResetReplacementShader();
+					
+					pointShadow = bakedShadowMap;
+					break;
+				default:
+					break;
 				}
 
-				RenderTexture.active = tempShadowMap;
+				AssetDatabase.CreateAsset(bakedShadowMap, "Assets/" + name + "-shadowmap-" + System.DateTime.Now.ToString("HH-MM-ss") + ".asset");
 
-				var tex = bakedShadowMap as Texture2D;
-				tex.ReadPixels(new Rect(0, 0, shadowMapRes, shadowMapRes), 0, 0);
-				tex.Apply();
-				spotShadow = tex;
-
-				RenderTexture.active = null;
-				RenderTexture.ReleaseTemporary(tempShadowMap);
-				RenderTexture.ReleaseTemporary(pingPong);
-
-				break;
-			case LightTypes.Point:
-				cam.projectionMatrix = Matrix4x4.Perspective(90, 1.0f, 0.1f, far);
-				cam.SetReplacementShader(RenderDepthShader, "RenderType");
-				cam.RenderToCubemap(bakedShadowMap as Cubemap, 63);
-				cam.ResetReplacementShader();
-
-				pointShadow = bakedShadowMap;
-				break;
-			default:
-				break;
+				SafeDestroy(_depthTexture);
+				shadowMode = ShadowMode.Baked;
 			}
-
-			AssetDatabase.CreateAsset(bakedShadowMap, "Assets/" + name + "-shadowmap-" + System.DateTime.Now.ToString("HH-MM-ss") + ".asset");
-
-			SafeDestroy(_depthTexture);
-			shadowMode = ShadowMode.Baked;
-		}
-		else
-		{
-			Debug.LogWarning("Could not find depth shader. Cannot render shadows");
+			else
+			{
+				Debug.LogWarning("Could not find depth shader. Cannot render shadows");
+			}
 		}
 	}
 	#endif

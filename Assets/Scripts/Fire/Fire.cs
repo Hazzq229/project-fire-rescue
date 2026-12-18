@@ -1,14 +1,10 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(Collider))]
 public class Fire : MonoBehaviour
 {
-    private static readonly HashSet<Fire> enabledFires = new HashSet<Fire>();
-    private static GameObject intensityBarPrefab;
-    private const float MinimumSurvivorHeatRate = 6f;
-
     [SerializeField, Range(0f, 1000f)] private float ignitionRate = 20f;
+    [SerializeField, Range(0f, 1000f)] private float burningRate = 30f;
     [SerializeField, Range(0f, 1f)] private float currentIntensity = 1.0f;
     public float GetIntensity() => currentIntensity;
 
@@ -20,71 +16,6 @@ public class Fire : MonoBehaviour
     [SerializeField] private ParticleSystem[] fireParticleSystems = new ParticleSystem[0];
 
     private bool isLit = true;
-    private Collider heatSource;
-    private FireIntensityBar intensityBar;
-    private bool HasActiveHeat => isLit && isActiveAndEnabled && currentIntensity > 0f;
-
-    private void Awake() => heatSource = GetComponent<Collider>();
-    private void OnEnable() => enabledFires.Add(this);
-    private void OnDisable()
-    {
-        enabledFires.Remove(this);
-        if (intensityBar)
-            intensityBar.gameObject.SetActive(false);
-    }
-
-    public static bool TryGetClosestActive(Vector3 point, float radius, out Vector3 position)
-    {
-        position = default;
-        float bestDistance = radius * radius;
-        bool found = false;
-        foreach (var fire in enabledFires)
-        {
-            if (!fire || !fire.HasActiveHeat) continue;
-            Vector3 candidate = fire.transform.position;
-            float distance = (candidate - point).sqrMagnitude;
-            if (distance > bestDistance) continue;
-            bestDistance = distance;
-            position = candidate;
-            found = true;
-        }
-        return found;
-    }
-
-    public static float GetSurvivorHeat(Collider survivor, float range, out float exposureRate)
-    {
-        Bounds bounds = survivor.bounds;
-        var center = bounds.center;
-        float searchRadius = range + bounds.extents.magnitude;
-        float searchRadiusSquared = searchRadius * searchRadius;
-        float heatRate = 0f;
-        exposureRate = 0f;
-        foreach (var fire in enabledFires)
-        {
-            if (!fire || !fire.HasActiveHeat || fire.ignitionRate <= 0f ||
-                !fire.heatSource || !fire.heatSource.enabled ||
-                fire.heatSource.bounds.SqrDistance(center) > searchRadiusSquared) continue;
-
-            Vector3 nearFire = fire.heatSource.ClosestPoint(center);
-            Vector3 nearSurvivor = survivor.ClosestPoint(nearFire);
-            Vector3 gap = nearFire - nearSurvivor;
-            float distance = gap.magnitude;
-            if (distance > range) continue;
-            // Start just beyond the survivor's surface so its own collider cannot block heat.
-            if (distance > .01f)
-            {
-                Vector3 direction = gap / distance;
-                if (Physics.Raycast(nearSurvivor + direction * .005f, direction,
-                    distance - .01f, ~0, QueryTriggerInteraction.Ignore)) continue;
-            }
-
-            float warmth = Mathf.Clamp01(fire.currentIntensity);
-            if (range > 0f) warmth *= 1f - distance / range;
-            exposureRate = Mathf.Max(exposureRate, warmth);
-            heatRate = Mathf.Max(heatRate, warmth * Mathf.Max(MinimumSurvivorHeatRate, fire.ignitionRate));
-        }
-        return heatRate;
-    }
 
     private void Start()
     {
@@ -118,9 +49,6 @@ public class Fire : MonoBehaviour
 
     public bool TryExtinguish(float amount)
     {
-        if (!isLit) return true;
-        if (amount <= 0f || !isActiveAndEnabled) return false;
-
         nextRegenTime = Time.time + regenDelay;
 
         currentIntensity -= amount;
@@ -132,18 +60,6 @@ public class Fire : MonoBehaviour
             Die();
             return true;
         }
-
-        if (!intensityBar)
-        {
-            if (!intensityBarPrefab)
-                intensityBarPrefab = Resources.Load<GameObject>("FireIntensityBar");
-
-            if (intensityBarPrefab)
-                intensityBar = Instantiate(intensityBarPrefab, transform).GetComponent<FireIntensityBar>();
-        }
-
-        if (intensityBar)
-            intensityBar.ShowAfterWaterHit(this, heatSource);
 
         return false;
     }
@@ -172,10 +88,10 @@ public class Fire : MonoBehaviour
     {
         if (!isLit) return;
 
-        float heatToApply = ignitionRate * currentIntensity;
         if (other.TryGetComponent(out CombustObject combustObj))
         {
             // Menyalurkan panas berdasarkan rate dan intensitas api saat ini
+            float heatToApply = ignitionRate * currentIntensity;
             combustObj.ApplyHeat(heatToApply);
         }
     }

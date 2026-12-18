@@ -5,12 +5,16 @@ public class SafeZoneTrigger : MonoBehaviour
     private void OnTriggerEnter(Collider other)
     {
         if (other.TryGetComponent(out VictimAI victim))
-            victim.SetSafeZone(this, true);
+        {
+            victim.isSafe = true;
+        }
     }
 
     private void OnTriggerExit(Collider other)
     {
         if (other.TryGetComponent(out VictimAI victim))
-            victim.SetSafeZone(this, false);
+        {
+            victim.isSafe = false;
+        }
     }
 }
