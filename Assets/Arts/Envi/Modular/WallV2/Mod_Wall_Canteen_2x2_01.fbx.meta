@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: d4f628bff0750044496c292cdd45ce49
+guid: 88cb4546cc0c99e418f884aa49c7e160
 ModelImporter:
   serializedVersion: 22200
   internalIDToNameTable: []
@@ -7,13 +7,8 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: Tex_Env
-    second: {fileID: 2100000, guid: 4ee372e6cbccc4944aae4abdb9943b17, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Tex_Env_Glass
-    second: {fileID: 2100000, guid: c61c535b771719b41831f9ef32723e77, type: 2}
+      name: Tex_Env_Modular_01_Base
+    second: {fileID: 2100000, guid: 2daa0a4fc80370a4b935bfb527b0d005, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
