@@ -1750,7 +1750,7 @@ MonoBehaviour:
   _moveSpeed: 1
   _unladenWalkSpeedMultiplier: 1.6
   _unladenWalkResponse: 3
-  _unladenTurnSmoothTime: 0.13
+  _unladenTurnSmoothTime: 0.07
   _unladenWalkLean: 8
   _freeWalkFloorOffset: 0.14965
   _rotationSpeed: 18
@@ -1860,8 +1860,8 @@ MonoBehaviour:
   interactionController: {fileID: 7771978672921638833}
   interactionDistance: 0.5
   idleStatePath: Base Layer.Idle 0
-  maxActionSeconds: 8
-  alignmentDuration: 0.2
+  maxActionSeconds: 1.8
+  alignmentDuration: 0.06
   openFrontAnimation: DoorPush
   openBackAnimation: DoorPull
   closeFrontAnimation: DoorPull
@@ -2140,7 +2140,7 @@ MonoBehaviour:
   pickupClip: {fileID: 7400000, guid: 5356111bd3a9c564ba898d5398875510, type: 2}
   holdClip: {fileID: 7400000, guid: 072ee54a621a92a49918464f7929a0d9, type: 2}
   placeClip: {fileID: 7400000, guid: b99775039f69f754094e509daf3623c3, type: 2}
-  pickupSpeedMultiplier: 1
+  pickupSpeedMultiplier: 4.5
   shoulderOffset: {x: 0.19, y: 0.05, z: 0.325}
   shoulderEuler: {x: 55, y: 0, z: 0}
   leftSupport: {x: -0.06, y: -0.32, z: -0.12}

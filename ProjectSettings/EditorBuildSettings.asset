@@ -21,11 +21,14 @@ EditorBuildSettings:
     path: Assets/Scenes/Gameloop_Demo.unity
     guid: 04af071681b076dc3a9d5610a6c6a2bb
   - enabled: 1
-    path: Assets/Scenes/Gameloop_IJUN.unity
-    guid: 38ed0c03ccc359e44af44e8b3fe81985
+    path: Assets/Scenes/Gameloop_Demo_IJUN.unity
+    guid: a3f0c933869e95b49afd70585079e982
   - enabled: 1
     path: Assets/Scenes/Gameloop_Demo_RANGGA.unity
     guid: f3b4b70f1f88e8c4f98eb0d581374d1b
+  - enabled: 1
+    path: Assets/Scenes/AdaptiveAnimation_Demo.unity
+    guid: c04c2e79a990a154b87ac5ffccf00e06
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: d37b12321f2edd3468d6895b198bda2d,
       type: 3}

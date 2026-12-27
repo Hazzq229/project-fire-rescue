@@ -14,8 +14,8 @@ namespace TA.AdaptiveAnimation
         [SerializeField] private HoseWaterController water;
         [SerializeField] private PhysicCable cable;
         [Header("Pressure: hold to raise, release to bleed")]
-        [SerializeField, Min(.01f)] private float pressureRise = .20f;
-        [SerializeField, Min(.01f)] private float pressureFall = .45f;
+        [SerializeField, Min(.01f)] private float pressureRise = .50f;
+        [SerializeField, Min(.01f)] private float pressureFall = .55f;
         [SerializeField, Min(1f)] private float burstPressure = 1.25f;
         [SerializeField] private float knockbackSpeed = 7f;
         [SerializeField] private float knockbackDuration = .85f;
@@ -31,7 +31,8 @@ namespace TA.AdaptiveAnimation
         [SerializeField, Min(.1f)] private float movementSpeed = 2.0f;
         [SerializeField, Min(10f)] private float aimSpeed = 220f;
         [SerializeField, Min(30f)] private float bodyTurnSpeed = 540f;
-        [SerializeField] private bool showHUD = true;
+        [SerializeField] private bool showHUD = false;
+        [SerializeField] private bool showWorldPressureBar = true;
         [SerializeField] private LineRenderer supportSegment;
         private float yaw, pressure, burstNoticeUntil;
         private int reelDirection;
@@ -39,6 +40,10 @@ namespace TA.AdaptiveAnimation
         private CollisionDetectionMode savedCollision;
         private readonly List<(Collider hose, Collider player)> ignoredCollisions = new();
         private Rigidbody capturedRearPointRb;
+        private GameObject pressureBarRoot;
+        private RectTransform pressureBarRect;
+        private UnityEngine.UI.Image pressureFillImage;
+        private UnityEngine.UI.Image pressureBgImage;
         public float Pressure => pressure;
         public int ReelDirection => reelDirection;
         public int BurstCount { get; private set; }
@@ -733,17 +738,96 @@ namespace TA.AdaptiveAnimation
             }
             finally { releasing = false; }
         }
-        private void OnDisable() { if (Application.isPlaying) ReleaseTeam(); }
+        private void OnDisable()
+        {
+            if (pressureBarRoot) pressureBarRoot.SetActive(false);
+            if (Application.isPlaying) ReleaseTeam();
+        }
+
+        private void OnDestroy()
+        {
+            if (pressureBarRoot) Destroy(pressureBarRoot);
+        }
 
         private void LateUpdate()
         {
             if (supportSegment) supportSegment.enabled = false;
             if (!RearPlayer) FollowRearGrip();
+            UpdateWorldPressureBar();
+        }
+
+        private void EnsureWorldPressureBar()
+        {
+            if (pressureBarRoot) return;
+            pressureBarRoot = new GameObject("HosePressureWorldBar");
+            var canvas = pressureBarRoot.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 50;
+            // Cache RectTransform strictly AFTER AddComponent<Canvas>().
+            pressureBarRect = pressureBarRoot.GetComponent<RectTransform>();
+            pressureBarRect.sizeDelta = new Vector2(120f, 18f);
+            pressureBarRect.localScale = Vector3.one * 0.008f;
+
+            var bgObj = new GameObject("Background");
+            bgObj.transform.SetParent(pressureBarRoot.transform, false);
+            pressureBgImage = bgObj.AddComponent<UnityEngine.UI.Image>();
+            pressureBgImage.color = new Color(0.08f, 0.1f, 0.14f, 0.85f);
+            pressureBgImage.raycastTarget = false;
+            var bgRect = bgObj.GetComponent<RectTransform>();
+            bgRect.anchorMin = Vector2.zero;
+            bgRect.anchorMax = Vector2.one;
+            bgRect.offsetMin = Vector2.zero;
+            bgRect.offsetMax = Vector2.zero;
+
+            var fillObj = new GameObject("Fill");
+            fillObj.transform.SetParent(bgObj.transform, false);
+            pressureFillImage = fillObj.AddComponent<UnityEngine.UI.Image>();
+            pressureFillImage.color = Color.cyan;
+            pressureFillImage.raycastTarget = false;
+            var fillRect = fillObj.GetComponent<RectTransform>();
+            fillRect.anchorMin = new Vector2(0f, 0f);
+            fillRect.anchorMax = new Vector2(0f, 1f);
+            fillRect.offsetMin = new Vector2(2f, 2f);
+            fillRect.offsetMax = new Vector2(-2f, -2f);
+        }
+
+        private void UpdateWorldPressureBar()
+        {
+            bool visible = showWorldPressureBar && Application.isPlaying && Time.timeScale > 0f &&
+                (HasTeam || Time.time < burstNoticeUntil);
+            if (!visible)
+            {
+                if (pressureBarRoot && pressureBarRoot.activeSelf) pressureBarRoot.SetActive(false);
+                return;
+            }
+            EnsureWorldPressureBar();
+            if (!pressureBarRoot.activeSelf) pressureBarRoot.SetActive(true);
+
+            Vector3 anchorPos = FrontPlayer && RearPlayer
+                ? (FrontPlayer.transform.position + RearPlayer.transform.position) * 0.5f + Vector3.up * 1.85f
+                : transform.position + Vector3.up * 1.4f;
+            pressureBarRect.position = anchorPos;
+
+            Camera cam = Camera.main;
+            if (cam) pressureBarRect.rotation = cam.transform.rotation;
+
+            float ratio = Time.time < burstNoticeUntil ? 1f : Mathf.Clamp01(pressure / Mathf.Max(0.01f, burstPressure));
+            var fillRect = pressureFillImage.rectTransform;
+            fillRect.anchorMax = new Vector2(ratio, 1f);
+            if (Time.time < burstNoticeUntil || pressure > 1.0f)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 24f);
+                pressureFillImage.color = Color.Lerp(new Color(1f, 0.25f, 0.1f), Color.white, pulse * 0.45f);
+            }
+            else if (pressure > 0.8f)
+                pressureFillImage.color = new Color(1f, 0.78f, 0.12f);
+            else
+                pressureFillImage.color = new Color(0.18f, 0.85f, 1f);
         }
 
         private void OnGUI()
         {
-            if (!showHUD) return;
+            if (!showHUD || Time.timeScale <= 0f || !captured) return;
             GUILayout.BeginArea(new Rect(12, Screen.height - 195, 660, 183), GUI.skin.box);
             GUILayout.Label("FIRE HOSE • 2 PLAYER  |  Depan: " + (FrontPlayer ? FrontPlayer.name : "kosong") +
                 "  |  Belakang: " + (RearPlayer ? RearPlayer.name : "kosong"));
@@ -755,7 +839,7 @@ namespace TA.AdaptiveAnimation
             GUI.color = pressure > 1f ? Color.red : pressure > .8f ? Color.yellow : Color.cyan;
             GUI.DrawTexture(bar, Texture2D.whiteTexture); GUI.color = saved;
             GUILayout.Label("P1: F ambil/lepas • WASD jalan • J/L putar kiri/kanan • G tahan tekanan • R/T panjang/pendek");
-            GUILayout.Label("P2: Right Ctrl ambil/lepas • Arrow jalan • P/] putar kiri/kanan • Enter tekanan • N/M panjang/pendek");
+            GUILayout.Label("P2: Right Ctrl ambil/lepas • Arrow jalan • ,/. putar kiri/kanan • Enter tekanan • N/M panjang/pendek");
             GUILayout.Label(Time.time < burstNoticeUntil ? "TEKANAN BERLEBIH! Ambil kembali kedua pegangan." :
                 !HasTeam ? "Ambil nozzle depan dan pegangan belakang; air membutuhkan dua pemain." :
                 "Depan memimpin gerak dan arah. Belakang mengatur tekanan dan panjang selang (N/M tap/spam).");

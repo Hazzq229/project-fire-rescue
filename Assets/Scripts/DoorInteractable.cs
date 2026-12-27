@@ -14,8 +14,8 @@ namespace HGame.Objects
         [SerializeField] private Transform closedBackPoint;
         [Header("Swing and timing in SECONDS")]
         [SerializeField, Range(-160f, 160f)] private float openAngle = 90f;
-        [SerializeField, Min(0.05f)] private float openDuration = 0.5f;
-        [SerializeField, Min(0.05f)] private float closeDuration = 0.5f;
+        [SerializeField, Min(0.05f)] private float openDuration = 0.22f;
+        [SerializeField, Min(0.05f)] private float closeDuration = 0.22f;
         [SerializeField, Min(.1f)] private float interactionReach = 1.1f;
         [SerializeField, Min(.1f)] private float closingClearance = .4f;
 

@@ -14,8 +14,10 @@ namespace HPlayer
         [SerializeField, Min(0.05f)] private float interactionDistance = 0.45f;
         private LocalPlayerInput localInput;
         [SerializeField] private string idleStatePath = "Base Layer.Idle 0";
-        [SerializeField, Min(1f)] private float maxActionSeconds = 8f;
-        [SerializeField, Min(.05f)] private float alignmentDuration = .2f;
+        [SerializeField, Min(1f)] private float maxActionSeconds = 1.8f;
+        [SerializeField, Min(.02f)] private float alignmentDuration = .06f;
+        [SerializeField, Min(0.05f)] private float maxContactDelaySeconds = 0.16f;
+        [SerializeField, Min(0.1f)] private float verticalTolerance = 0.5f;
         [Header("State names AND Trigger names must match")]
         [SerializeField] private string openFrontAnimation = "DoorPush";
         [SerializeField] private string openBackAnimation = "DoorPull";
@@ -60,8 +62,16 @@ namespace HPlayer
                     CancelAction("Door: referensi atau komponen dinonaktifkan.");
                     return;
                 }
-                if (stateExited && !activeDoor.IsMoving) FinishAction();
-                else if (requested && !entered && Time.time - requestedAt > 1.5f)
+                if (requested && !contactReceived && Time.time - requestedAt >= maxContactDelaySeconds)
+                {
+                    // Trigger the door swing promptly once the push/pull reach starts so doors feel snappy
+                    // and can never stall waiting on a late or skipped clip event.
+                    entered = true;
+                    ActAtContact();
+                }
+                if (contactReceived && !activeDoor.IsMoving) FinishAction();
+                else if (stateExited && !activeDoor.IsMoving) FinishAction();
+                else if (requested && !entered && Time.time - requestedAt > 1.0f)
                     CancelAction("Door: state tidak masuk. Periksa Trigger, transition dan Behaviour.");
                 else if (Time.time - startedAt > maxActionSeconds)
                     CancelAction("Door: aksi terlalu lama. Periksa transition keluar dan durasi pintu.");
@@ -87,8 +97,17 @@ namespace HPlayer
                 Debug.LogWarning("Door: isi Animator, Player Controller dan Interaction Controller.", this);
                 return;
             }
-            if (interactionController.HeldObject || interactionController.IsPickingUp ||
-                interactionController.ExternalInteractionLocked || body.isKinematic) return;
+            if (interactionController.IsPickingUp || interactionController.ExternalInteractionLocked || body.isKinematic) return;
+            var held = interactionController.HeldObject;
+            bool carryingSingle = held != null &&
+                !(held is TA.AdaptiveAnimation.CooperativeCarryObject) &&
+                !(held is TA.AdaptiveAnimation.CooperativeHoseGrip);
+            if (held != null && !carryingSingle)
+            {
+                // 2-player cooperative load occupies both hands; nudge visually instead of silent failure.
+                interactionController.PlayBlockedFeedback();
+                return;
+            }
 
             ObjectInteractionTarget nearest = null;
             Transform pointFound = null;
@@ -102,7 +121,7 @@ namespace HPlayer
                 {
                     bool front = side == 0;
                     Transform point = door.GetInteractionPoint(side);
-                    if (!point || Mathf.Abs(point.position.y - body.position.y) > 0.25f) continue;
+                    if (!point || Mathf.Abs(point.position.y - body.position.y) > verticalTolerance) continue;
                     Vector3 delta = point.position - body.position;
                     delta.y = 0f;
                     float distance = delta.sqrMagnitude;
@@ -125,6 +144,23 @@ namespace HPlayer
             }
             if (!nearest) return;
             bool wantsOpen = !nearest.ActiveState;
+
+            // Quick hip/shoulder door open while holding a 1-player object (APAR, chair, Tupai, etc.)
+            // without dropping the item or playing a two-handed door animation.
+            if (carryingSingle)
+            {
+                if (!nearest.TryReserve(this, wantsOpen)) return;
+                if (nearest.PerformReservedAction(this))
+                {
+                    StartCoroutine(ReleaseCarryDoorAfterSwing(nearest));
+                }
+                else
+                {
+                    nearest.Release(this);
+                }
+                return;
+            }
+
             string animationName = nearest.AnimationFor(wantsOpen, pointIndex) ?? AnimationFor(wantsOpen, frontFound);
             if (string.IsNullOrWhiteSpace(animationName)) return;
             int stateHash = Animator.StringToHash("Base Layer." + animationName);
@@ -170,6 +206,8 @@ namespace HPlayer
                     center - Vector3.up * halfSegment, radius, delta.normalized, delta.magnitude, ~0, QueryTriggerInteraction.Ignore))
                 {
                     if (hit.collider.transform.IsChildOf(transform)) continue;
+                    if (interactionController && interactionController.HeldObject &&
+                        hit.collider.transform.IsChildOf(interactionController.HeldObject.transform)) continue;
                     if (target is DoorInteractable && hit.collider.transform.IsChildOf(target.transform)) continue;
                     if (Vector3.Dot(hit.normal, delta.normalized) < -.01f) return true;
                 }
@@ -179,6 +217,8 @@ namespace HPlayer
                 delta.normalized, delta.magnitude, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (hit.collider.transform.IsChildOf(transform)) continue;
+                if (interactionController && interactionController.HeldObject &&
+                    hit.collider.transform.IsChildOf(interactionController.HeldObject.transform)) continue;
                 if (target is DoorInteractable && hit.collider.transform.IsChildOf(target.transform)) continue;
                 return true;
             }
@@ -211,12 +251,18 @@ namespace HPlayer
             {
                 start = body.position;
                 rotation = body.rotation;
-                for (float elapsed = 0f; elapsed < alignmentDuration; elapsed += Time.fixedDeltaTime)
+                float dist = Vector3.Distance(start, position);
+                float angle = Quaternion.Angle(rotation, target);
+                if (dist > 0.04f || angle > 6f)
                 {
-                    float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((elapsed + Time.fixedDeltaTime) / alignmentDuration));
-                    body.MovePosition(Vector3.Lerp(start, position, t));
-                    body.MoveRotation(Quaternion.Slerp(rotation, target, t));
-                    yield return new WaitForFixedUpdate();
+                    float dur = Mathf.Max(0.02f, alignmentDuration);
+                    for (float elapsed = 0f; elapsed < dur; elapsed += Time.fixedDeltaTime)
+                    {
+                        float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((elapsed + Time.fixedDeltaTime) / dur));
+                        body.MovePosition(Vector3.Lerp(start, position, t));
+                        body.MoveRotation(Quaternion.Slerp(rotation, target, t));
+                        yield return new WaitForFixedUpdate();
+                    }
                 }
             }
             requested = true;
@@ -242,9 +288,12 @@ namespace HPlayer
         public void StateExited(int stateHash)
         {
             if (!IsInteractingWithDoor || !entered || stateHash != activeStateHash) return;
-            stateExited = true;
             if (!contactReceived)
-                Debug.LogWarning("Animasi pintu selesai tanpa Door_Contact. Periksa event clip.", this);
+            {
+                // Safety fallback: if a fast transition or frame hitch skipped Door_Contact, trigger it now.
+                ActAtContact();
+            }
+            stateExited = true;
             // Tunggu animasi DAN ayunan selesai sebelum membuka kontrol.
             if (!activeDoor || !activeDoor.IsMoving) FinishAction();
         }
@@ -256,6 +305,14 @@ namespace HPlayer
                 animator.HasState(0, Animator.StringToHash(idleStatePath)))
                 animator.CrossFadeInFixedTime(idleStatePath, 0.1f, 0);
             FinishAction();
+        }
+
+        private IEnumerator ReleaseCarryDoorAfterSwing(ObjectInteractionTarget target)
+        {
+            float deadline = Time.time + 1.5f;
+            while (target && target.IsMoving && Time.time < deadline)
+                yield return null;
+            if (target) target.Release(this);
         }
 
         private void FinishAction()
@@ -270,6 +327,11 @@ namespace HPlayer
             selectedPoint = null;
             if (interactionController) interactionController.ExternalInteractionLocked = false;
             if (playerController) playerController.SetMovementLocked(false);
+            if (contactReceived && !stateExited && animator && animator.runtimeAnimatorController &&
+                animator.isActiveAndEnabled && animator.HasState(0, Animator.StringToHash(idleStatePath)))
+            {
+                animator.CrossFadeInFixedTime(idleStatePath, 0.08f, 0);
+            }
             if (animator && animator.runtimeAnimatorController) animator.ResetTrigger(activeTriggerHash);
             entered = requested = stateExited = false;
         }

@@ -64,6 +64,7 @@ public class MainMenuUIManager : MonoBehaviour
     private bool isPaused;
     private bool isGameplayScene;
     private bool ignoreFirstIntroInputFrame;
+    private bool wasReadyToStart;
 
     private void Awake()
     {
@@ -135,17 +136,47 @@ public class MainMenuUIManager : MonoBehaviour
 
             if (selectCharacterPanel != null && selectCharacterPanel.activeSelf)
                 UpdateCharacterSelectionUI();
+            else
+                EnsureMenuSelection();
 
             return;
         }
 
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        bool pauseTogglePressed = (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ||
+            WasGamepadPausePressedThisFrame();
+        if (pauseTogglePressed)
         {
             if (isPaused)
                 ResumeGame();
             else
                 PauseGame();
         }
+        else if (isPaused && WasGamepadCancelPressedThisFrame())
+        {
+            ResumeGame();
+        }
+    }
+
+    private static bool WasGamepadPausePressedThisFrame()
+    {
+        for (int i = 0; i < Gamepad.all.Count; i++)
+        {
+            Gamepad pad = Gamepad.all[i];
+            if (pad != null && pad.startButton.wasPressedThisFrame)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool WasGamepadCancelPressedThisFrame()
+    {
+        for (int i = 0; i < Gamepad.all.Count; i++)
+        {
+            Gamepad pad = Gamepad.all[i];
+            if (pad != null && pad.buttonEast.wasPressedThisFrame)
+                return true;
+        }
+        return false;
     }
 
     private void Start()
@@ -254,7 +285,8 @@ public class MainMenuUIManager : MonoBehaviour
         SetPanel(selectCharacterPanel, true);
 
         selectedCharacterIndexP1 = 0;
-        selectedCharacterIndexP2 = 0;
+        selectedCharacterIndexP2 = characterNames != null && characterNames.Length > 1 ? 1 : 0;
+        wasReadyToStart = false;
 
         if (localCoopJoinManager != null)
             localCoopJoinManager.BeginJoining();
@@ -379,19 +411,20 @@ public class MainMenuUIManager : MonoBehaviour
 
         bool player1Joined = LocalCoopSession.IsJoined(0);
         bool player2Joined = LocalCoopSession.IsJoined(1);
+        bool readyToStart = player1Joined && (!requireTwoPlayersToStart || player2Joined) && hasCharacters;
 
         if (player1JoinStatusLabel != null)
         {
             player1JoinStatusLabel.text = player1Joined
-                ? $"Player 1 joined ({LocalCoopSession.GetPlayer(0).ControlScheme})"
-                : "Tekan tombol WASD, arah, atau gamepad untuk bergabung";
+                ? $"Siap!\n({FormatControlScheme(LocalCoopSession.GetPlayer(0).ControlScheme)})"
+                : "Tekan WASD, Panah,\natau Gamepad untuk join";
         }
 
         if (player2JoinStatusLabel != null)
         {
             player2JoinStatusLabel.text = player2Joined
-                ? $"Player 2 joined ({LocalCoopSession.GetPlayer(1).ControlScheme})"
-                : "Tekan tombol WASD, arah, atau gamepad untuk bergabung";
+                ? $"Siap!\n({FormatControlScheme(LocalCoopSession.GetPlayer(1).ControlScheme)})"
+                : "Tekan WASD, Panah,\natau Gamepad untuk join";
         }
 
         if (previousCharacterButton != null) previousCharacterButton.interactable = player1Joined && hasCharacters;
@@ -400,12 +433,28 @@ public class MainMenuUIManager : MonoBehaviour
         if (nextCharacterButtonP2 != null) nextCharacterButtonP2.interactable = player2Joined && hasCharacters;
 
         if (startGameButton != null)
+            startGameButton.interactable = readyToStart;
+        if (tutorialButton != null)
+            tutorialButton.interactable = readyToStart;
+
+        // Auto-focus START the moment both required players have joined so pressing Enter/A launches right away.
+        if (readyToStart && !wasReadyToStart && EventSystem.current != null && startGameButton != null &&
+            startGameButton.IsActive() && startGameButton.IsInteractable())
         {
-            startGameButton.interactable = player1Joined &&
-                (!requireTwoPlayersToStart || player2Joined) && hasCharacters;
+            EventSystem.current.SetSelectedGameObject(startGameButton.gameObject);
         }
+        wasReadyToStart = readyToStart;
 
         EnsureMenuSelection();
+    }
+
+    private static string FormatControlScheme(string scheme)
+    {
+        if (string.IsNullOrEmpty(scheme)) return "-";
+        if (scheme == "KeyboardWASD") return "WASD";
+        if (scheme == "KeyboardArrows") return "Panah";
+        if (scheme == "Gamepad") return "Gamepad";
+        return scheme;
     }
 
     private void EnsureMenuSelection()
@@ -442,11 +491,12 @@ public class MainMenuUIManager : MonoBehaviour
         else if (panel == creditsPanel)
             hasSelection = SelectIfUsable(eventSystem, creditsBackButton);
         else
-            hasSelection = SelectIfUsable(eventSystem, previousCharacterButton) ||
+            hasSelection = SelectIfUsable(eventSystem, startGameButton) ||
+                SelectIfUsable(eventSystem, previousCharacterButton) ||
                 SelectIfUsable(eventSystem, nextCharacterButton) ||
                 SelectIfUsable(eventSystem, previousCharacterButtonP2) ||
                 SelectIfUsable(eventSystem, nextCharacterButtonP2) ||
-                SelectIfUsable(eventSystem, startGameButton) ||
+                SelectIfUsable(eventSystem, tutorialButton) ||
                 SelectIfUsable(eventSystem, characterSelectBackButton);
 
         if (!hasSelection && current != null)

@@ -60,6 +60,7 @@ namespace TA.AdaptiveAnimation
         private InteractionController releasingHolder;
         private float verticalStartY, verticalTargetY, verticalElapsed;
         private float handSetupTime;
+        private float alignElapsed;
         private float loweringBlockedTime;
         private bool verticalMotionStarted;
         private Vector3[] liftStances;
@@ -67,12 +68,13 @@ namespace TA.AdaptiveAnimation
         private float nextLiftPlan;
         internal bool HasOverheadSupportPose { get; private set; }
         internal bool SetDownByBothHolders { get; private set; }
-        private const float OverheadSetupDuration = .25f;
-        private const float OverheadLiftDuration = 1.2f;
-        private const float OverheadLowerDuration = 1.25f;
+        private const float OverheadSetupDuration = .10f;
+        private const float OverheadLiftDuration = .45f;
+        private const float OverheadLowerDuration = .45f;
         private const float DoorStanceInset = .29f;
         private const float CarryInputDeadZone = .1f;
-        private const float MinimumDirectionAgreement = .8660254f;
+        private const float MinimumDirectionAgreement = .45f;
+        private const float MaxAlignSeconds = 1.25f;
         private const float GroundClearance = .003f;
         private const float FloorTolerance = .008f;
         private bool savedKinematic, savedGravity;
@@ -491,6 +493,7 @@ namespace TA.AdaptiveAnimation
             backGap = stanceGap;
             state = Holders.Count == 2 ? CooperativeCarryState.Aligning : CooperativeCarryState.WaitingForPartner;
             handSetupTime = 0f;
+            alignElapsed = 0f;
             verticalMotionStarted = false;
             liftStances = null;
             nextLiftPlan = 0f;
@@ -601,10 +604,13 @@ namespace TA.AdaptiveAnimation
             front = Vector2.ClampMagnitude(front, 1f);
             back = Vector2.ClampMagnitude(back, 1f);
             if (front.sqrMagnitude <= CarryInputDeadZone * CarryInputDeadZone ||
-                back.sqrMagnitude <= CarryInputDeadZone * CarryInputDeadZone ||
-                Vector2.Dot(front.normalized, back.normalized) < MinimumDirectionAgreement)
+                back.sqrMagnitude <= CarryInputDeadZone * CarryInputDeadZone)
                 return Vector2.zero;
-            return (front.normalized + back.normalized).normalized * Mathf.Min(front.magnitude, back.magnitude);
+            float dot = Vector2.Dot(front.normalized, back.normalized);
+            if (dot < MinimumDirectionAgreement)
+                return Vector2.zero;
+            float agreementScale = Mathf.Lerp(0.65f, 1f, Mathf.InverseLerp(MinimumDirectionAgreement, 1f, dot));
+            return (front.normalized + back.normalized).normalized * (Mathf.Min(front.magnitude, back.magnitude) * agreementScale);
         }
 
         internal bool TryLowerBeforeRelease(InteractionController holder)
@@ -750,8 +756,14 @@ namespace TA.AdaptiveAnimation
             var fr = frontHolder.GetComponent<Rigidbody>();
             var br = backHolder.GetComponent<Rigidbody>();
             if (frontHolder.IsPickingUp || backHolder.IsPickingUp) return;
+            if (state != CooperativeCarryState.Carrying)
+                alignElapsed += Time.fixedDeltaTime;
             if (overheadGrip && state == CooperativeCarryState.Aligning && !HasOverheadSupportPose &&
-                !AlignOverheadPair()) return;
+                !AlignOverheadPair())
+            {
+                if (alignElapsed < MaxAlignSeconds) return;
+                HasOverheadSupportPose = true;
+            }
             if (Quaternion.Angle(Rigidbody.rotation, levelRotation) > .1f)
             {
                 // Pivot about the already held end, keeping that hand contact while the other end rises.
@@ -760,12 +772,13 @@ namespace TA.AdaptiveAnimation
                     levelingDegreesPerSecond * Time.fixedDeltaTime);
                 Vector3 position = end - next * Vector3.Scale(EndLocal(firstRole), transform.lossyScale);
                 MoveObjectPose(position, next);
-                return;
+                if (alignElapsed < MaxAlignSeconds) return;
             }
             if (state != CooperativeCarryState.Carrying)
             {
-                if (Vector3.Distance(fr.position, GetStance(CarryRole.Front, fr.position.y)) > .03f ||
-                    Vector3.Distance(br.position, GetStance(CarryRole.Back, br.position.y)) > .03f) return;
+                bool stancesReady = Vector3.Distance(fr.position, GetStance(CarryRole.Front, fr.position.y)) <= .03f &&
+                    Vector3.Distance(br.position, GetStance(CarryRole.Back, br.position.y)) <= .03f;
+                if (!stancesReady && alignElapsed < MaxAlignSeconds) return;
                 float targetY = UsesSideBySide
                     ? (fr.position.y + br.position.y) * .5f + restingHeightAboveHolder + sideBySideGrip.CarriedRootHeightOffset
                     : (fr.position.y + br.position.y) * .5f + carryHeightAbovePlayer;
@@ -780,7 +793,7 @@ namespace TA.AdaptiveAnimation
                     if (!verticalMotionStarted) BeginVerticalMotion(targetY);
                     if (!AdvanceVerticalMotion(OverheadLiftDuration)) return;
                 }
-                else if (Mathf.Abs(Rigidbody.position.y - targetY) > .005f)
+                else if (alignElapsed < MaxAlignSeconds && Mathf.Abs(Rigidbody.position.y - targetY) > .005f)
                 {
                     var lift = Vector3.up * (Mathf.MoveTowards(Rigidbody.position.y, targetY,
                         alignmentSpeed * Time.fixedDeltaTime) - Rigidbody.position.y);
@@ -900,8 +913,20 @@ namespace TA.AdaptiveAnimation
                     }
                 }
 
-                MoveFormation(Rigidbody.position + delta, Rigidbody.rotation, fr.position + delta,
-                    br.position + delta, throughDoor: overheadGrip);
+                float moved = MoveFormation(Rigidbody.position + delta, Rigidbody.rotation, fr.position + delta,
+                    br.position + delta, throughDoor: UsesSurvivorCarry);
+                // If diagonal travel grazed a wall/doorframe, allow smooth axis sliding instead of dead-stopping.
+                if (moved < 0.25f)
+                {
+                    Vector3 dx = new Vector3(delta.x, 0f, 0f);
+                    Vector3 dz = new Vector3(0f, 0f, delta.z);
+                    if (dx.sqrMagnitude > 0.000001f)
+                        moved = MoveFormation(Rigidbody.position + dx, Rigidbody.rotation, fr.position + dx,
+                            br.position + dx, throughDoor: UsesSurvivorCarry);
+                    if (moved < 0.25f && dz.sqrMagnitude > 0.000001f)
+                        MoveFormation(Rigidbody.position + dz, Rigidbody.rotation, fr.position + dz,
+                            br.position + dz, throughDoor: UsesSurvivorCarry);
+                }
                 return;
             }
 

@@ -31,7 +31,7 @@ public sealed class CameraModeOptions : MonoBehaviour
     [SerializeField] private Key toggleKey = Key.F1;
 
     [Tooltip("Tampilkan badge/tombol toggle di pojok layar untuk kemudahan klik saat playtest.")]
-    [SerializeField] private bool showOnScreenToggle = true;
+    [SerializeField] private bool showOnScreenToggle = false;
 
     [Header("References")]
     [SerializeField] private SplitScreenManager splitScreenManager;
@@ -139,7 +139,7 @@ public sealed class CameraModeOptions : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!showOnScreenToggle) return;
+        if (!showOnScreenToggle || Time.timeScale <= 0f) return;
 
         // Tampilkan tombol toggle yang elegan di pojok kiri atas
         GUILayout.BeginArea(new Rect(10, 10, 280, 75));

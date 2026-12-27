@@ -264,13 +264,14 @@ public class ThirdPersonPlayerController : MonoBehaviour
                     _unladenTurnSmoothTime, Mathf.Infinity, Time.fixedDeltaTime);
                 walkRotation = Quaternion.Euler(0f, yaw, 0f);
                 Vector3 heading = walkRotation * Vector3.forward;
-                // Follow the turn and hold back the stride until the feet face into the new input.
-                direction = heading * Mathf.Max(0f, Vector3.Dot(direction, heading));
+                // Follow the turn briskly without stalling velocity to 0 m/s on sharp 180° reversals.
+                float alignment = Mathf.Clamp01(Vector3.Dot(direction, heading));
+                direction = Vector3.Slerp(direction, heading, 0.55f).normalized * Mathf.Lerp(0.32f, 1f, alignment);
             }
             else _walkTurnVelocity = 0f;
         }
-        float response = unladen ? _unladenWalkResponse : 1f;
-        Vector3 targetVelocity = direction * ((unladen ? UnladenMoveSpeed : _moveSpeed) * _speedModifier);
+        float response = unladen ? _unladenWalkResponse : Mathf.Lerp(1f, _unladenWalkResponse, Mathf.Clamp01((_speedModifier - 0.45f) * 1.8f));
+        Vector3 targetVelocity = direction * (UnladenMoveSpeed * _speedModifier);
         Vector3 horizontal = new Vector3(current.x, 0f, current.z);
         Vector3 velocity = Vector3.MoveTowards(horizontal, targetVelocity,
             (targetVelocity.sqrMagnitude > horizontal.sqrMagnitude ? _acceleration : _deceleration) * response * Time.fixedDeltaTime);

@@ -22,6 +22,10 @@ namespace HGame.Objects
         [SerializeField] private int segmentCount = 15;
         [SerializeField] private float waterSpeed = 10f;
         [SerializeField] private float timeStep = 0.1f;
+        [SerializeField, Min(0.05f)] private float sprayHitRadius = 0.28f;
+
+        private readonly System.Collections.Generic.HashSet<Fire> extinguishedThisStep =
+            new System.Collections.Generic.HashSet<Fire>();
 
         [Header("Debug")]
         [SerializeField] private bool debugLogs = true;
@@ -147,6 +151,7 @@ namespace HGame.Objects
 
             Vector3 startPos = raycastOrigin.position;
             Vector3 currentVelocity = raycastOrigin.forward * waterSpeed * Mathf.Sqrt(flow);
+            extinguishedThisStep.Clear();
 
             for (int i = 0; i < segmentCount; i++)
             {
@@ -163,9 +168,15 @@ namespace HGame.Objects
                     Color.blue
                 );
 
-                RaycastHit[] hits = Physics.RaycastAll(startPos, (nextPos - startPos).normalized,
-                    Vector3.Distance(startPos, nextPos), ~0, QueryTriggerInteraction.Collide);
+                Vector3 segDelta = nextPos - startPos;
+                float segDist = segDelta.magnitude;
+                if (segDist <= 0.0001f) { startPos = nextPos; continue; }
+                Vector3 segDir = segDelta / segDist;
+
+                RaycastHit[] hits = Physics.SphereCastAll(startPos, sprayHitRadius, segDir,
+                    segDist, ~0, QueryTriggerInteraction.Collide);
                 System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+                bool blockedBySolid = false;
                 foreach (var hit in hits)
                 {
                     if (hit.collider.transform.IsChildOf(transform) ||
@@ -174,12 +185,19 @@ namespace HGame.Objects
                     var fire = hit.collider.GetComponentInParent<Fire>();
                     if (fire && fire.isActiveAndEnabled)
                     {
-                        fire.TryExtinguish(extinguishRate * flow * Time.fixedDeltaTime);
-                        return;
+                        if (extinguishedThisStep.Add(fire))
+                            fire.TryExtinguish(extinguishRate * flow * Time.fixedDeltaTime);
+                        continue;
                     }
                     // Triggers such as the unchanged FireSpawner volume do not block the stream.
-                    if (!hit.collider.isTrigger) return;
+                    // Solid walls still stop the arc after checking overlapping fires at shorter distances.
+                    if (!hit.collider.isTrigger)
+                    {
+                        blockedBySolid = true;
+                        break;
+                    }
                 }
+                if (blockedBySolid) return;
 
                 startPos = nextPos;
             }

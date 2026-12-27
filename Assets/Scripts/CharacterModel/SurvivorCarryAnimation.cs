@@ -11,8 +11,10 @@ namespace TA.AdaptiveAnimation
     {
         [SerializeField] private AnimationClip originalPickup, originalHold;
         [SerializeField] private AnimationClip pickupClip, holdClip, placeClip;
-        [Tooltip("Opt-in playback speed multiplier for CarrySurvivor pickup/place (1 = default Gameloop timing).")]
-        [SerializeField, Min(0.1f)] private float pickupSpeedMultiplier = 1f;
+        [Tooltip("Playback speed multiplier for CarrySurvivor pickup.")]
+        [SerializeField, Min(0.1f)] private float pickupSpeedMultiplier = 4.5f;
+        [Tooltip("Playback speed multiplier for CarrySurvivor put-down so dropping survivors feels snappy.")]
+        [SerializeField, Min(0.1f)] private float placeSpeedMultiplier = 6.0f;
         [Header("Tupai shoulder support, relative to CarryAnchor")]
         [SerializeField] private Vector3 shoulderOffset = new Vector3(.19f, .05f, .325f);
         [SerializeField] private Vector3 shoulderEuler = new Vector3(55f, 0f, 0f);
@@ -81,10 +83,11 @@ namespace TA.AdaptiveAnimation
         private void Update()
         {
             if (!animator || !interaction) return;
-            bool shouldBoost = selected && interaction.IsPickingUp && pickupSpeedMultiplier > 1.001f;
+            float activeMult = interaction.IsPlacingDown ? placeSpeedMultiplier : pickupSpeedMultiplier;
+            bool shouldBoost = selected && interaction.IsPickingUp && activeMult > 1.001f;
             if (shouldBoost)
             {
-                animator.speed = pickupSpeedMultiplier;
+                animator.speed = activeMult;
                 speedBoostApplied = true;
             }
             else if (speedBoostApplied)

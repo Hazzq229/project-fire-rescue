@@ -152,7 +152,8 @@ public class GameplayPlayerSpawner : MonoBehaviour
 #if UNITY_EDITOR
         if (slot == null || !slot.IsJoined)
         {
-            LocalCoopSession.SetCharacterIndex(slotIndex, 0);
+            int defaultIdx = (slotIndex == 1 && characterPrefabs != null && characterPrefabs.Length > 1) ? 1 : 0;
+            LocalCoopSession.SetCharacterIndex(slotIndex, defaultIdx);
             slot = LocalCoopSession.GetPlayer(slotIndex);
             if (slot != null)
             {

@@ -1,5 +1,16 @@
 # Project Lessons & Self-Improvement Log
 
+### [2026-12-20] Live MainMenu → Gameloop Playtest & Full Gameplay/Interaction/UI Polish Pass
+
+- **Scope**: Executed live end-to-end Play Mode audit from `MainMenu.unity` → `Gameloop_Demo.unity` and implemented all user-approved improvements (A1–A2, B1–B3, C1–C2 excluding hose extend/retract, D1–D3 bugfix-only with no extra player HP HUD, E2–E4 excluding split-screen) while leaving uncommitted `Gameloop_Demo_IJUN.unity` untouched.
+- **Traps caught & fixed during verification**:
+  1. `UIButtonEffects.OnSubmit()` ran `StartCoroutine()` *after* `Button.onClick` disabled the button's parent panel (e.g., Credits `Back` button), throwing `Coroutine couldn't be started because the game object 'Back' is inactive!`. Fix: guard `AnimateColors`/`AnimateScale` with `if (!isActiveAndEnabled) return;`.
+  2. Setting `TextMeshProUGUI.outlineWidth` *before* assigning `.font` clones the default font material onto the custom font's SDF atlas, producing garbled glyphs (`3Yellow Banana SDF 2`). Always assign `tmp.font` strictly *before* modifying `outlineWidth`/`outlineColor`.
+  3. Opening a door while carrying a 1P prop failed `DoorInteractionController.ApproachBlocked()` because the capsule/raycast hit the player's own held prop (`HeldObject.transform`). Fix: ignore `interactionController.HeldObject.transform` colliders in `ApproachBlocked()`.
+  4. Raising `DoorPush`/`DoorPull` Animator `m_Speed` too aggressively (`4.5x`) let the `0.25s` exit transition skip `Door_Contact`; tuning to `3.2x` + adding an `ActAtContact()` safety fallback in `StateExited` + cross-fading to `Idle 0` on early `FinishAction()` kept door toggling 100% reliable while cutting lock time (`1.87s → 1.17s` empty-handed; instant quick-open while carrying 1P items).
+  5. `Gameloop_Demo.unity` had **two** `CameraModeOptions` instances (`Main Camera` and `UI Camera`), plus a `GameStateDebug` HUD object; disabling `showOnScreenToggle` on only `FindObjectOfType` missed the second one. Always use `FindObjectsOfType<T>(true)` when disabling scene debug overlays.
+- **Rule**: When creating runtime TMP text with a custom `TMP_FontAsset`, always assign `.font` before touching material properties (`outlineWidth`/`outlineColor`); always guard `StartCoroutine` in `ISubmitHandler`/`IPointerUpHandler` with `if (!isActiveAndEnabled) return;`; ignore `HeldObject` colliders in door approach sweeps; and **NEVER** call `Animator.CrossFade(stateHash, ..., normalizedTimeOffset)` right after `SetMovementLocked(true)` while a `Walk → Idle` transition is active (use `SetTrigger` + proactive contact timing so Mecanim never stalls on an interrupted transition, and always test door interaction while actively walking into the doorway!).
+
 ### [2026-12-14] Standalone Modular Player Fire Hazard System (Force Drop, Gradual Recovery, Respawn Countdown)
 
 - **Scope & Constraints**: Implemented standalone modular scripts under `Assets/Scripts/PlayerHazard/` (`DisasterSquad.PlayerHazard`, no new `.asmdef`, 0 edits to existing gameplay scripts, attached to `Assets/Prefabs/Player.prefab` and inherited by `Assets/Prefabs/Player_Kucing.prefab`).

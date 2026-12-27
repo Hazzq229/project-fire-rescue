@@ -27,12 +27,30 @@ public class CombustObject : MonoBehaviour
     private float currentIgnition;
     private float currentBurning;
     private MeshRenderer meshRenderer;
+    private Fire spawnedFire;
 
     void Start()
     {
         currentIgnition = ignitionPoint;
         currentBurning = burningPoint;
         meshRenderer = GetComponent<MeshRenderer>();
+    }
+
+    void Update()
+    {
+        if ((state == ObjectState.Ignited || state == ObjectState.Burning) && spawnedFire != null)
+        {
+            if (!spawnedFire.isActiveAndEnabled || spawnedFire.GetIntensity() <= 0f)
+            {
+                MarkExtinguished();
+            }
+        }
+    }
+
+    public void MarkExtinguished()
+    {
+        if (state == ObjectState.Extinguised) return;
+        state = ObjectState.Extinguised;
     }
 
     public void ApplyHeat(float heatAmount)
@@ -68,6 +86,7 @@ public class CombustObject : MonoBehaviour
         if (firePrefab != null)
         {
             GameObject fire = Instantiate(firePrefab, transform.position, Quaternion.identity);
+            spawnedFire = fire.GetComponentInChildren<Fire>(true);
 
             PositionConstraint constraint = fire.AddComponent<PositionConstraint>();
             constraint.AddSource(new ConstraintSource { sourceTransform = transform, weight = 1f });

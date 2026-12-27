@@ -68,6 +68,7 @@ namespace HPlayer
         private bool pickupEntered;
         private bool grabEventReceived;
         private float pickupRequestedAt;
+        private Coroutine blockedFeedbackRoutine;
         private static readonly int PickupId = Animator.StringToHash("Pickup");
         private static readonly int PickupStateId = Animator.StringToHash("Base Layer.Pickup");
 
@@ -107,7 +108,14 @@ namespace HPlayer
             if (localInput.GrabPressed) BeginInteraction();
             if (localInput.ThrowPressed) ThrowHeldObject();
             if (!localInput.GrabHeld) EndInteraction();
-            if (localInput.ToolPressed && !(HeldObject is TA.AdaptiveAnimation.CooperativeHoseGrip))
+            if (HeldObject != null && !(HeldObject is TA.AdaptiveAnimation.CooperativeHoseGrip) &&
+                HeldObject.TryGetComponent<HGame.Objects.HoseWaterController>(out var heldWater))
+            {
+                bool wantsSpray = !IsPickingUp && !ExternalInteractionLocked && localInput.ToolHeld;
+                if (heldWater.IsShooting != wantsSpray)
+                    heldWater.SetShooting(wantsSpray);
+            }
+            else if (localInput.ToolPressed && !(HeldObject is TA.AdaptiveAnimation.CooperativeHoseGrip))
             {
                 if (IsPickingUp || ExternalInteractionLocked)
                 {
@@ -118,18 +126,6 @@ namespace HPlayer
                 else if (HeldObject == null)
                 {
                     Debug.Log("[Hose Input] Player belum memegang objek.", this);
-                }
-                else if (HeldObject.TryGetComponent<
-                    HGame.Objects.HoseWaterController>(out var waterController))
-                {
-                    waterController.ToggleShooting();
-                }
-                else
-                {
-                    Debug.LogWarning(
-                        $"[Hose Input] Objek {HeldObject.name} tidak memiliki " +
-                        "HoseWaterController pada GameObject yang sama.",
-                        HeldObject);
                 }
             }
         }
@@ -243,6 +239,21 @@ namespace HPlayer
             if (IsPlacingDown)
             {
                 CompletePlacement();
+                if (!placementCancelled && HeldObject == null)
+                {
+                    // Release full control (movement, dash, grab, doors) the instant the item/survivor
+                    // touches the floor instead of waiting through the remaining follow-through tail.
+                    FinishPickup();
+                    if (animator && animator.runtimeAnimatorController && animator.isActiveAndEnabled &&
+                        animator.HasState(0, Animator.StringToHash("Base Layer.Idle 0")))
+                    {
+                        animator.CrossFadeInFixedTime("Base Layer.Idle 0", 0.08f, 0);
+                    }
+                }
+                else if (!placementCancelled && playerController && !(HeldObject is TA.AdaptiveAnimation.CooperativeCarryObject))
+                {
+                    playerController.SetMovementLocked(false);
+                }
                 return;
             }
             Liftable obj = pendingObject;
@@ -266,6 +277,11 @@ namespace HPlayer
             else if (Vector3.Distance(handTransform.position, obj.GetGrabPoint(handTransform.position)) > maxPickupReach)
                 return;
             PickUpObject(obj);
+            if (HeldObject && playerController && !(HeldObject is TA.AdaptiveAnimation.CooperativeCarryObject) &&
+                !(HeldObject is TA.AdaptiveAnimation.CooperativeHoseGrip))
+            {
+                playerController.SetMovementLocked(false);
+            }
         }
 
         public void NotifyPickupExited()
@@ -552,7 +568,11 @@ namespace HPlayer
             foreach (var holder in holders)
                 if (holder is InteractionController partner && (partner.IsPickingUp || partner.ExternalInteractionLocked)) return;
             var owner = holders.Length > 0 ? holders[0] as InteractionController : null;
-            if (!owner || !owner.TryPlanPlacement(HeldObject, out Vector3 target)) return;
+            if (!owner || !owner.TryPlanPlacement(HeldObject, out Vector3 target))
+            {
+                PlayBlockedFeedback();
+                return;
+            }
             Quaternion rotation = owner.placementRotation;
             foreach (var holder in holders)
                 if (holder is InteractionController partner) partner.BeginPlaceLocal(target, rotation);
@@ -753,8 +773,44 @@ namespace HPlayer
             grabJoint = null;
         }
 
+        /// <summary>
+        /// Brief visual shake on the held item or player visual so rejected placement
+        /// or hands-full door presses give clear feedback instead of failing silently.
+        /// </summary>
+        public void PlayBlockedFeedback()
+        {
+            if (!isActiveAndEnabled) return;
+            if (blockedFeedbackRoutine != null) StopCoroutine(blockedFeedbackRoutine);
+            blockedFeedbackRoutine = StartCoroutine(BlockedFeedbackRoutine());
+        }
+
+        private System.Collections.IEnumerator BlockedFeedbackRoutine()
+        {
+            Transform target = carryAnchor ? carryAnchor : transform;
+            Vector3 baseLocalPos = target.localPosition;
+            const float duration = 0.18f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float shake = Mathf.Sin(t * Mathf.PI * 4f) * (1f - t) * 0.045f;
+                if (target != transform)
+                    target.localPosition = baseLocalPos + Vector3.right * shake;
+                yield return null;
+            }
+            if (target != transform)
+                target.localPosition = baseLocalPos;
+            blockedFeedbackRoutine = null;
+        }
+
         private void OnDisable()
         {
+            if (blockedFeedbackRoutine != null)
+            {
+                StopCoroutine(blockedFeedbackRoutine);
+                blockedFeedbackRoutine = null;
+            }
             FinishPickup();
             EndInteraction();
             if (HeldObject) DropObject(HeldObject);

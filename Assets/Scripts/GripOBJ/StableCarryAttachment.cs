@@ -13,6 +13,8 @@ namespace HInteractions
     {
         [Tooltip("Posisi pusat objek relatif terhadap CarryAnchor. Mulai dari nol.")]
         [SerializeField] private Vector3 localCarryOffset = Vector3.zero;
+        [Tooltip("Jika aktif, CarryMotionGuard akan menahan gerak pemain saat collider beban menyentuh objek sekitar. Dimatikan secara default agar gendong terasa bebas dan tidak nyangkut.")]
+        [SerializeField] private bool constrainCarrierMovement = false;
         public void ConfigureOffset(Vector3 offset) => localCarryOffset = offset;
         private Quaternion configuredCarryRotation = Quaternion.identity;
         public void ConfigurePose(Vector3 offset, Quaternion rotation)
@@ -218,7 +220,7 @@ namespace HInteractions
         // only the object would let the player walk away from its hand contacts.
         public void ConstrainMovement(ref Vector3 delta, ref Quaternion rotation)
         {
-            if (!activeCarry || !ownerBody || owner.IsPlacingDown) return;
+            if (!constrainCarrierMovement || !activeCarry || !ownerBody || owner.IsPlacingDown) return;
             Quaternion turn = rotation * Quaternion.Inverse(ownerBody.rotation);
             Vector3 objectPosition = ownerBody.position + delta + turn * (body.position - ownerBody.position);
             float fraction = motionGuard.LimitFollowingPivot(new[] { objectPosition, ownerBody.position + delta },
@@ -244,6 +246,7 @@ namespace HInteractions
         // volumes so carrying never permits stepping the survivor into a ceiling.
         public float LimitStepHeight(float height)
         {
+            if (!constrainCarrierMovement) return 1f;
             if (!activeCarry || !ownerBody || owner.IsPlacingDown) return 0f;
             Vector3 delta = Vector3.up * height;
             return motionGuard.Limit(new[] { body.position + delta, ownerBody.position + delta },
@@ -252,6 +255,7 @@ namespace HInteractions
 
         private float LimitObjectPose(Vector3 position, Quaternion rotation)
         {
+            if (!constrainCarrierMovement) return 1f;
             return motionGuard == null || !ownerBody ? 1f : motionGuard.Limit(
                 new[] { position, ownerBody.position }, new[] { rotation, ownerBody.rotation });
         }

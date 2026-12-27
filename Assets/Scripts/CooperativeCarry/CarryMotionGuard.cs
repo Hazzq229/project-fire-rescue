@@ -64,7 +64,9 @@ namespace TA.AdaptiveAnimation
                                 boxOnly &= collider is BoxCollider;
                             }
                         }
-                states[i] = new BodyState { body = body, overhead = body ? body.GetComponent<OverheadSurvivorGrip>() : null,
+                var ov = body ? body.GetComponent<OverheadSurvivorGrip>() : null;
+                if (ov && !ov.isActiveAndEnabled) ov = null;
+                states[i] = new BodyState { body = body, overhead = ov,
                     shapes = shapes.ToArray(), triggers = triggers.ToArray(), boxOnly = boxOnly };
             }
         }
@@ -95,7 +97,7 @@ namespace TA.AdaptiveAnimation
                 if (!state.body) continue;
                 state.position = state.body.position;
                 state.rotation = state.body.rotation;
-                state.radius = state.overhead ? state.overhead.WallCheckRadius : 0f;
+                state.radius = state.overhead && state.overhead.isActiveAndEnabled ? state.overhead.WallCheckRadius : 0f;
                 // Read relative transforms each call: player child colliders may animate,
                 // and render interpolation need not equal the Rigidbody's physics pose.
                 var root = state.body.transform;
@@ -255,7 +257,7 @@ namespace TA.AdaptiveAnimation
                     rootPosition = Vector3.Lerp(states[pivot].position, positions[pivot], fraction) +
                         turn * (state.position - states[pivot].position);
                 }
-                if (state.overhead && state.overhead.CarriedMeshTouchesWall(rootPosition, rootRotation)) return true;
+                if (state.overhead && state.overhead.isActiveAndEnabled && state.overhead.CarriedMeshTouchesWall(rootPosition, rootRotation)) return true;
                 foreach (var shape in state.shapes)
                 {
                     if (!Active(shape.collider)) continue;
@@ -291,6 +293,9 @@ namespace TA.AdaptiveAnimation
             if (!Active(other) || other.isTrigger || other == own) return true;
             // Loads on the tabletop remain solid in PhysX and ride on its surface.
             if (supportedLoads != null && other.attachedRigidbody && supportedLoads.Contains(other.attachedRigidbody)) return true;
+            // Ignore light floor-clutter props (e.g. paper, small chairs/bins <= 15kg) so carrying
+            // a survivor or 2P furniture doesn't snag on small movable clutter across the floor.
+            if (other.attachedRigidbody && other.attachedRigidbody.TryGetComponent<ScenePropPushable>(out _)) return true;
             foreach (var state in states)
                 if (state.body && other.transform.IsChildOf(state.body.transform)) return true;
             return Physics.GetIgnoreLayerCollision(own.gameObject.layer, other.gameObject.layer) ||

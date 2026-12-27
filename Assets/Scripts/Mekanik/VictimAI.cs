@@ -205,8 +205,8 @@ public class VictimAI : MonoBehaviour
             calmUntil = Time.time + idleDuration;
         }
 
-        // A released body can take a few physics steps to settle into the trigger.
-        if (animator && Time.fixedTime - lastReleaseTime <= .4f && !isSafe &&
+        // Rescue immediately whenever a live or downed survivor is inside a SafeZone while not being carried.
+        if (animator && !isSafe &&
             currentState != VictimState.Dead && safeZones.Count > 0)
         {
             safeZones.RemoveWhere(zone => !zone || !zone.isActiveAndEnabled);
