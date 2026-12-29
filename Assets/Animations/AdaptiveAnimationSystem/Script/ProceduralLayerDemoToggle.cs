@@ -390,7 +390,7 @@ namespace TA.AdaptiveAnimation
                     ? " | NPC Pingsan!"
                     : $" | NPC pingsan dlm {room2NpcCtrl.SecondsUntilCollapse:0.0}s";
 
-            GUILayout.Label($"{r1} Room 1: Move small props -> Move 2P big obj -> Open Double Door");
+            GUILayout.Label($"{r1} Room 1: Move props + 2P table, then open door (P1 E / P2 Right Shift)");
             GUILayout.Label($"{r2} Room 2: Extinguish Fire ({extinguished}/{totalFires}){npcNote}");
             GUILayout.Label($"{r3} Room 3: Drop NPC in SafeZone ({rescued}/{totalVictims} rescued)" + (room3Done ? " - COMPLETE!" : ""));
         }

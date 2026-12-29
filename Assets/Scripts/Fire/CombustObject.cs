@@ -68,6 +68,8 @@ public class CombustObject : MonoBehaviour
         if (firePrefab != null)
         {
             GameObject fire = Instantiate(firePrefab, transform.position, Quaternion.identity);
+            var flame = fire.GetComponentInChildren<Fire>(true);
+            if (flame) flame.SourceObject = this;
 
             PositionConstraint constraint = fire.AddComponent<PositionConstraint>();
             constraint.AddSource(new ConstraintSource { sourceTransform = transform, weight = 1f });
@@ -78,6 +80,12 @@ public class CombustObject : MonoBehaviour
         // Contoh: Mengganti material emissive, menambahkan efek partikel asap,
         // atau mengubah warna awal seperti berikut:
         // if (meshRenderer != null) meshRenderer.material.color = new Color(1f, 0.5f, 0.5f);
+    }
+
+    internal void MarkExtinguished()
+    {
+        if (state == ObjectState.Ignited || state == ObjectState.Burning)
+            state = ObjectState.Extinguised;
     }
 
     private void Burn()

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace HPlayer
 {
     // Nama dipertahankan agar referensi lama tidak hilang.
-    // Add Behaviour pada KEDUA state DoorPush dan DoorPull.
+    // Satu state ObjectInteraction meneruskan kontak ke target yang dipesan.
     public class DoorOpenStateBehaviour : StateMachineBehaviour
     {
         public override void OnStateEnter(Animator animator, AnimatorStateInfo info, int layerIndex)

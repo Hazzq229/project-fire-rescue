@@ -69,7 +69,7 @@ public class GameloopPlacementTests
     }
     static GameObject Table()
     {
-        var table = GameObject.Find("Carry_Props_Table_01");
+        var table = GameObject.Find("Carry_Props_Table_05");
         var team = C(table, "TA.AdaptiveAnimation.CooperativeCarryObject");
         Position(table, new Vector3(30f, .75f, 30f), Quaternion.identity);
         var role = T("TA.AdaptiveAnimation.CarryRole");
@@ -281,7 +281,7 @@ public class GameloopPlacementTests
     [UnityTest]
     public IEnumerator PlayerOneCanPutDownAngledCabinetInGameplay()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_IJUN.unity");
+        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo_IJUN.unity");
         yield return new EnterPlayMode();
         yield return Wait(.5f);
         var team = UnityEngine.Object.FindObjectsOfType(T("TA.AdaptiveAnimation.CooperativeCarryObject"))
@@ -353,6 +353,43 @@ public class GameloopPlacementTests
     }
 
     [UnityTest]
+    public IEnumerator BothPlayersRegainMovementAtSoloPropContact()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
+        yield return Wait(.3f);
+        Box("PlacementTestFloor", new Vector3(30f, -.1f, 30f), new Vector3(20f, .2f, 20f));
+        var computer = GameObject.Find("Carry_Props_Computer_01");
+        var item = C(computer, "HInteractions.Liftable");
+        foreach (string name in new[] { "Player1", "Player2" })
+        {
+            var actor = Actor(name);
+            var mover = C(actor.gameObject, "ThirdPersonPlayerController");
+            var animator = actor.GetComponent<Animator>();
+            Position(Actor(name == "Player1" ? "Player2" : "Player1").gameObject, new Vector3(35f, .35f, 28f), Quaternion.identity);
+            Position(actor.gameObject, new Vector3(30f, .35f, 28f), Quaternion.identity);
+            Position(computer, new Vector3(30f, .75f, 28.65f), Quaternion.identity);
+            yield return Wait(.3f);
+            Call(actor, "BeginPickup", item);
+            Assert.IsTrue((bool)F(mover, "_movementLocked"));
+            Assert.That(animator.GetFloat("PickupRate"), Is.EqualTo(1.3f));
+            float start = Time.time;
+            while (P(actor, "HeldObject") == null && Time.time - start < 2f) yield return null;
+            Assert.AreSame(item, P(actor, "HeldObject"));
+            Assert.IsFalse((bool)F(mover, "_movementLocked"), name + " at grab");
+            Debug.Log(name + " grab contact after " + (Time.time - start) + " s");
+            yield return Wait(.8f);
+            Call(actor, "BeginPlaceDown");
+            Assert.IsTrue((bool)P(actor, "IsPlacingDown"));
+            start = Time.time;
+            while (P(actor, "HeldObject") != null && Time.time - start < 2f) yield return null;
+            Assert.IsNull(P(actor, "HeldObject"));
+            Unlocked(actor);
+            Assert.AreEqual(1f, animator.speed);
+            yield return Wait(.5f);
+        }
+    }
+
+    [UnityTest]
     public IEnumerator PlacementWithoutGroundKeepsOwnershipAndRecoversControls()
     {
         EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
@@ -360,6 +397,7 @@ public class GameloopPlacementTests
         var computer = Computer(20.35f); yield return Wait(1f);
         var actor = Actor("Player1"); var held = P(actor, "HeldObject");
         Call(actor, "BeginPlaceDown");
+        Assert.Greater((float)F(actor, "blockedUntil"), Time.time);
         yield return Wait(4f);
         Assert.AreSame(held, P(actor, "HeldObject"), "No support within placement range must not release an object into empty space");
         Assert.IsTrue(computer.GetComponent<Rigidbody>().isKinematic);

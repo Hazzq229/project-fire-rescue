@@ -24,8 +24,10 @@ namespace TA.AdaptiveAnimation
         [SerializeField] private float carryHeightAbovePlayer = .399f;
         [SerializeField] private float gripHeightAboveCenter;
         private bool dynamicOnRelease;
-        public void ConfigureProp(CarryWeightSpeedProfile profile, float gripHeight)
+        public void ConfigureProp(CarryWeightSpeedProfile profile, float gripHeight, bool sharedControls, bool tableGrip)
         {
+            independentSteering = sharedControls;
+            SetTableStance(tableGrip);
             speedProfile = profile;
             gripHeightAboveCenter = gripHeight;
             carryHeightAbovePlayer = .399f - gripHeight;
@@ -44,7 +46,9 @@ namespace TA.AdaptiveAnimation
         [SerializeField] private Vector3 backVelocity;
 
         [Header("Cooperative Rotation Settings")]
-        [Tooltip("Maximum turning speed while one player steers around the stationary partner, in degrees per second.")]
+        [Tooltip("Let each player steer their end of a shared prop independently.")]
+        [SerializeField] private bool independentSteering;
+        [Tooltip("Maximum turning speed of the load in degrees per second.")]
         [SerializeField, Min(10f)] private float turnSpeed = 90f;
         private float currentYaw;
 
@@ -53,6 +57,17 @@ namespace TA.AdaptiveAnimation
         private SideBySideSurvivorGrip sideBySideGrip;
         private bool UsesSideBySide => sideBySideGrip && sideBySideGrip.isActiveAndEnabled;
         private bool UsesSurvivorCarry => overheadGrip || UsesSideBySide;
+        internal bool SteeringTogether => state == CooperativeCarryState.Carrying &&
+            (UsesSurvivorCarry
+                ? UsesSideBySide && frontHolder && backHolder && sideBySideGrip.IsDemo && frontHolder.ResponsiveCarry && backHolder.ResponsiveCarry
+                : independentSteering);
+        private bool cornerGrip;
+
+        private void SetTableStance(bool useCorners)
+        {
+            cornerGrip = useCorners;
+            if (cornerGrip) frontGap = backGap = stanceGap = .225f;
+        }
         private float survivorStanceInset;
         private VictimAI survivor;
         private CapsuleCollider survivorCapsule;
@@ -67,9 +82,11 @@ namespace TA.AdaptiveAnimation
         private float nextLiftPlan;
         internal bool HasOverheadSupportPose { get; private set; }
         internal bool SetDownByBothHolders { get; private set; }
-        private const float OverheadSetupDuration = .25f;
-        private const float OverheadLiftDuration = 1.2f;
-        private const float OverheadLowerDuration = 1.25f;
+        private bool GameplayPair => frontHolder && backHolder && frontHolder.UseGameplayTiming && backHolder.UseGameplayTiming;
+        private float AlignmentSpeed => GameplayPair ? alignmentSpeed * 1.3f : alignmentSpeed;
+        private float OverheadSetupDuration => GameplayPair ? .15f : .25f;
+        private float OverheadLiftDuration => GameplayPair ? .8f : 1.2f;
+        private float OverheadLowerDuration => GameplayPair ? .8f : 1.25f;
         private const float DoorStanceInset = .29f;
         private const float CarryInputDeadZone = .1f;
         private const float MinimumDirectionAgreement = .8660254f;
@@ -234,7 +251,7 @@ namespace TA.AdaptiveAnimation
         }
 
         private float MoveFormation(Vector3 objectPosition, Quaternion objectRotation, Vector3 frontPosition,
-            Vector3 backPosition, bool throughDoor = false)
+            Vector3 backPosition, bool throughDoor = false, bool slide = false)
         {
             EnsureMotionGuard();
             Quaternion startingRotation = Rigidbody.rotation;
@@ -244,12 +261,29 @@ namespace TA.AdaptiveAnimation
             var rotations = new[] { objectRotation,
                 Quaternion.RotateTowards(fr.rotation, frontFacing, 360f * Time.fixedDeltaTime),
                 Quaternion.RotateTowards(br.rotation, objectRotation, 360f * Time.fixedDeltaTime) };
-            float fraction = throughDoor ? motionGuard.LimitDoorPassage(positions, rotations) :
-                motionGuard.Limit(positions, rotations);
+            float Limit(Vector3[] candidate) => throughDoor ? motionGuard.LimitDoorPassage(candidate, rotations) :
+                motionGuard.Limit(candidate, rotations);
+            float fraction = Limit(positions);
+            Vector3 delta = objectPosition - Rigidbody.position;
+            if (slide && fraction < .25f && Mathf.Abs(delta.x) > .00001f && Mathf.Abs(delta.z) > .00001f)
+            {
+                // Compare sweeps before committing one move. Never add a second move to a partial step.
+                float best = delta.sqrMagnitude * fraction * fraction;
+                foreach (var axis in new[] { Vector3.right * delta.x, Vector3.forward * delta.z })
+                {
+                    var targets = new[] { Rigidbody.position + axis, fr.position + axis, br.position + axis };
+                    float allowed = Limit(targets);
+                    float distanceSquared = axis.sqrMagnitude * allowed * allowed;
+                    if (distanceSquared <= best) continue;
+                    best = distanceSquared;
+                    positions = targets;
+                    fraction = allowed;
+                }
+            }
             // A large formation's tips must not orbit faster than the operators'
             // loaded walking speed, even when a turn key requests a fast yaw.
-            float frontTravel = Vector3.Distance(fr.position, frontPosition);
-            float backTravel = Vector3.Distance(br.position, backPosition);
+            float frontTravel = Vector3.Distance(fr.position, positions[1]);
+            float backTravel = Vector3.Distance(br.position, positions[2]);
             if (frontTravel > .000001f) fraction = Mathf.Min(fraction,
                 frontHolder.GetComponent<ThirdPersonPlayerController>().BaseMoveSpeed * (1f - SpeedPenalty) * Time.fixedDeltaTime / frontTravel);
             if (backTravel > .000001f) fraction = Mathf.Min(fraction,
@@ -304,6 +338,9 @@ namespace TA.AdaptiveAnimation
             base.Awake();
             maxHolders = 2;
             shape = GetComponent<BoxCollider>();
+            // An authored tabletop uses the same surface contacts as runtime furniture.
+            if (independentSteering && TryGetComponent<ScenePropGripProvider>(out var surface) && !surface.IsConfigured)
+                SetTableStance(surface.ConfigureTableEnds(shape, gripHeightAboveCenter));
             sideBySideGrip = GetComponent<SideBySideSurvivorGrip>();
             if (sideBySideGrip && !sideBySideGrip.enabled) sideBySideGrip = null;
             overheadGrip = sideBySideGrip ? null : GetComponent<OverheadSurvivorGrip>();
@@ -356,6 +393,8 @@ namespace TA.AdaptiveAnimation
             Vector3 fwd = Rigidbody ? Rigidbody.rotation * Vector3.forward : transform.forward;
             Vector3 point = PhysicsPoint(box.center + Vector3.forward * sign * box.size.z * .5f)
                 + fwd * sign * gap;
+            // The shoulder midpoint on both player rigs is 3.8 cm left of the root.
+            if (cornerGrip) point -= Vector3.Cross(Vector3.up, fwd) * (sign * .038f);
             point.y = playerY;
             return point;
         }
@@ -368,7 +407,11 @@ namespace TA.AdaptiveAnimation
             if (role == CarryRole.Front ? frontHolder : backHolder) return false;
             if (UsesSurvivorCarry && survivor)
             {
-                Vector3 center = player.GetComponent<CapsuleCollider>().bounds.center;
+                // Use the same waist origin as assisted selection for the fallen demo survivor.
+                Vector3 center = UsesSideBySide && sideBySideGrip.IsDemo &&
+                    (survivor.currentState == VictimAI.VictimState.Downed || survivor.currentState == VictimAI.VictimState.Dead)
+                    ? player.transform.position + Vector3.up * .35f
+                    : player.GetComponent<CapsuleCollider>().bounds.center;
                 return (center - survivor.ClosestPickupPoint(center)).sqrMagnitude <= joinDistance * joinDistance;
             }
             return Vector3.Distance(position, GetStance(role, position.y)) <= joinDistance;
@@ -597,14 +640,20 @@ namespace TA.AdaptiveAnimation
         }
 
         public static Vector2 CombineInput(Vector2 front, Vector2 back)
+            => ResolveDirection(front, back, false);
+
+        private static Vector2 ResolveDirection(Vector2 front, Vector2 back, bool assisted)
         {
             front = Vector2.ClampMagnitude(front, 1f);
             back = Vector2.ClampMagnitude(back, 1f);
             if (front.sqrMagnitude <= CarryInputDeadZone * CarryInputDeadZone ||
-                back.sqrMagnitude <= CarryInputDeadZone * CarryInputDeadZone ||
-                Vector2.Dot(front.normalized, back.normalized) < MinimumDirectionAgreement)
+                back.sqrMagnitude <= CarryInputDeadZone * CarryInputDeadZone)
                 return Vector2.zero;
-            return (front.normalized + back.normalized).normalized * Mathf.Min(front.magnitude, back.magnitude);
+            float dot = Vector2.Dot(front.normalized, back.normalized);
+            float threshold = assisted ? .45f : MinimumDirectionAgreement;
+            if (dot < threshold) return Vector2.zero;
+            float scale = assisted ? Mathf.Lerp(.65f, 1f, Mathf.InverseLerp(threshold, 1f, dot)) : 1f;
+            return (front.normalized + back.normalized).normalized * (Mathf.Min(front.magnitude, back.magnitude) * scale);
         }
 
         internal bool TryLowerBeforeRelease(InteractionController holder)
@@ -783,7 +832,7 @@ namespace TA.AdaptiveAnimation
                 else if (Mathf.Abs(Rigidbody.position.y - targetY) > .005f)
                 {
                     var lift = Vector3.up * (Mathf.MoveTowards(Rigidbody.position.y, targetY,
-                        alignmentSpeed * Time.fixedDeltaTime) - Rigidbody.position.y);
+                        AlignmentSpeed * Time.fixedDeltaTime) - Rigidbody.position.y);
                     Rigidbody.MovePosition(Rigidbody.position + SafeDelta(Rigidbody, lift));
                     return;
                 }
@@ -804,7 +853,8 @@ namespace TA.AdaptiveAnimation
                 if (!overheadGrip.TryPlanLift(motionBodies, motionGuard,
                     shape.size.z * transform.lossyScale.z * .5f + stanceGap, liftHeight, positions, rotations))
                 {
-                    nextLiftPlan = Time.fixedTime + .5f;
+                    // Retry a blocked approach without faking support or skipping clearance checks.
+                    nextLiftPlan = Time.fixedTime + (GameplayPair ? .2f : .5f);
                     return false;
                 }
                 liftStances = positions;
@@ -820,7 +870,7 @@ namespace TA.AdaptiveAnimation
                 float travel = Vector3.Distance(motionBodies[i].position, liftStances[i]);
                 float turn = Quaternion.Angle(motionBodies[i].rotation, liftFacings[i]);
                 inPosition &= travel < .012f && turn < .1f;
-                if (travel > .001f) step = Mathf.Min(step, alignmentSpeed * Time.fixedDeltaTime / travel);
+                if (travel > .001f) step = Mathf.Min(step, AlignmentSpeed * Time.fixedDeltaTime / travel);
                 if (turn > .1f) step = Mathf.Min(step, 180f * Time.fixedDeltaTime / turn);
             }
             if (inPosition) return true;
@@ -868,9 +918,16 @@ namespace TA.AdaptiveAnimation
             float frontSpeed = frontHolder.GetComponent<ThirdPersonPlayerController>().BaseMoveSpeed * (1f - SpeedPenalty);
             float backSpeed = backHolder.GetComponent<ThirdPersonPlayerController>().BaseMoveSpeed * (1f - SpeedPenalty);
 
+            if (SteeringTogether)
+            {
+                SteerEnds(fr.position, br.position, frontActive ? frontInput : Vector2.zero,
+                    backActive ? backInput : Vector2.zero, Mathf.Min(frontSpeed, backSpeed));
+                return;
+            }
+
             if (frontActive && backActive)
             {
-                Vector2 agreed = CombineInput(frontInput, backInput);
+                Vector2 agreed = ResolveDirection(frontInput, backInput, GameplayPair);
                 if (agreed.sqrMagnitude == 0f)
                 {
                     UpdateEffort(frontInput, backInput);
@@ -901,7 +958,7 @@ namespace TA.AdaptiveAnimation
                 }
 
                 MoveFormation(Rigidbody.position + delta, Rigidbody.rotation, fr.position + delta,
-                    br.position + delta, throughDoor: overheadGrip);
+                    br.position + delta, throughDoor: UsesSurvivorCarry, slide: GameplayPair);
                 return;
             }
 
@@ -925,9 +982,43 @@ namespace TA.AdaptiveAnimation
                 frontActive ? anchor.position : movingTarget, throughDoor: overheadGrip);
         }
 
+        private void SteerEnds(Vector3 front, Vector3 back, Vector2 frontInput, Vector2 backInput, float speed)
+        {
+            Vector3 span = Vector3.ProjectOnPlane(front - back, Vector3.up);
+            if (span.sqrMagnitude < .0001f) return;
+
+            float step = speed * Time.fixedDeltaTime;
+            Vector3 a = new Vector3(frontInput.x, 0f, frontInput.y) * step;
+            Vector3 b = new Vector3(backInput.x, 0f, backInput.y) * step;
+            // A resting partner follows 60% of the lead. Fade the assist out as they steer.
+            float strengthA = frontInput.magnitude;
+            float strengthB = backInput.magnitude;
+            float follow = .6f * Mathf.Abs(strengthA - strengthB) / Mathf.Max(strengthA, strengthB);
+            if (strengthA < strengthB) a = Vector3.Lerp(a, b, follow);
+            else b = Vector3.Lerp(b, a, follow);
+
+            // The mean moves the centre. Only the transverse difference can rotate a rigid load.
+            Vector3 delta = (a + b) * .5f;
+            float degrees = Vector3.Dot(a - b, Vector3.Cross(Vector3.up, span)) / span.sqrMagnitude * Mathf.Rad2Deg;
+            degrees *= 1f + .25f * Mathf.Min(strengthA, strengthB);
+            if (delta.sqrMagnitude < 1e-10f && Mathf.Abs(degrees) < .001f)
+            {
+                // Equal pulls along the load cancel without stretching the grips.
+                UpdateEffort(frontInput, backInput);
+                return;
+            }
+
+            float limit = turnSpeed * Time.fixedDeltaTime;
+            Quaternion turn = Quaternion.AngleAxis(Mathf.Clamp(degrees, -limit, limit), Vector3.up);
+            Vector3 centre = (front + back) * .5f;
+            Vector3 Target(Vector3 point) => centre + delta + turn * (point - centre);
+            MoveFormation(Target(Rigidbody.position), turn * Rigidbody.rotation, Target(front), Target(back),
+                throughDoor: UsesSurvivorCarry, slide: Mathf.Abs(degrees) < .001f);
+        }
+
         private void UpdateEffort(Vector2 frontInput, Vector2 backInput)
         {
-            bool blocked = CombineInput(frontInput, backInput).sqrMagnitude < .001f;
+            bool blocked = ResolveDirection(frontInput, backInput, GameplayPair).sqrMagnitude < .001f;
             frontInput = Vector2.ClampMagnitude(frontInput, 1f);
             backInput = Vector2.ClampMagnitude(backInput, 1f);
             frontEffort = blocked ? new Vector3(frontInput.x, 0f, frontInput.y) : Vector3.zero;
@@ -959,7 +1050,7 @@ namespace TA.AdaptiveAnimation
             var rb = player.GetComponent<Rigidbody>();
             rb.velocity = Vector3.zero;
             Vector3 target = GetStance(role, rb.position.y);
-            Vector3 delta = Vector3.ClampMagnitude(target - rb.position, alignmentSpeed * Time.fixedDeltaTime);
+            Vector3 delta = Vector3.ClampMagnitude(target - rb.position, AlignmentSpeed * Time.fixedDeltaTime);
             rb.MovePosition(rb.position + SafeDelta(rb, delta));
             Quaternion rotation = UsesSideBySide
                 ? levelRotation

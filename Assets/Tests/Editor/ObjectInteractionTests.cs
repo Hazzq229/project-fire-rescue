@@ -33,6 +33,68 @@ public class ObjectInteractionTests
     }
 
     [UnityTest]
+    public IEnumerator BothPlayersSwitchLampWithSharedInteractionClip()
+    {
+        UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
+        yield return new EnterPlayMode();
+        var lamp = GameObject.Find("Props_Lamp_Interactive").GetComponent(T("HGame.Objects.LampInteractable"));
+        var point = (Transform)Call(lamp, "GetInteractionPoint", 0);
+        var light = lamp.GetComponentInChildren<Light>();
+        AnimationClip shared = null;
+        foreach (var id in new[] { "Player1", "Player2" })
+        {
+            var player = GameObject.Find(id);
+            var actor = Controller(player);
+            var animator = player.GetComponent<Animator>();
+            var body = player.GetComponent<Rigidbody>();
+            var home = body.position;
+            var rotation = body.rotation;
+            AtPoint(player, point);
+            for (int i = 0; i < 16; i++) yield return null;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool before = (bool)Prop(lamp, "IsOn");
+                Call(actor, "TryInteract");
+                Assert.AreSame(lamp, Prop(actor, "ActiveTarget"), id);
+                Assert.AreEqual(before, Prop(lamp, "IsOn"), "Wait for the clip contact event");
+                for (float end = Time.time + 3f; Time.time < end && before == (bool)Prop(lamp, "IsOn");)
+                    yield return null;
+                Assert.AreEqual(!before, Prop(lamp, "IsOn"), id);
+                Assert.AreEqual(!before, light.enabled, id);
+                Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("Base Layer.ObjectInteraction"), id);
+                var clip = animator.GetCurrentAnimatorClipInfo(0).Single().clip;
+                Assert.AreEqual("ObjectInteraction_Fast", clip.name, id);
+                if (shared) Assert.AreSame(shared, clip);
+                shared = clip;
+                AssertSwitchContact(player, lamp.transform.Find("LampSwitch").GetComponent<BoxCollider>());
+                yield return WaitIdle(actor);
+                Assert.AreEqual(!before, Prop(lamp, "IsOn"), "Only one toggle per interaction");
+                Assert.IsTrue((bool)Prop(lamp, "Available"));
+                Assert.IsFalse((bool)Prop(player.GetComponent(T("HPlayer.InteractionController")), "ExternalInteractionLocked"));
+            }
+            body.position = home;
+            body.rotation = rotation;
+            Physics.SyncTransforms();
+        }
+        yield return new ExitPlayMode();
+    }
+
+    static void AssertSwitchContact(GameObject player, BoxCollider button)
+    {
+        var visual = player.transform.Find("CharacterAppearance");
+        var hand = visual.GetComponentsInChildren<Transform>().Single(t => t.name == "hand.R");
+        var skin = visual.GetComponentsInChildren<SkinnedMeshRenderer>()
+            .Single(r => r.name == "Tangan" || r.name == "Kucing Rig | Lengan dan telapak");
+        var centre = button.transform.TransformPoint(button.center - Vector3.forward * (button.size.z * .5f));
+        // Measure the rendered fingertips independently of the IK target and rig offsets.
+        var vertices = DemoDoorContactTests.HandVertices(skin, hand).ToArray();
+        float gap = vertices.Min(v => Vector3.Distance(v, centre));
+        float depth = vertices.Max(v => Vector3.Dot(v - centre, button.transform.forward));
+        Assert.Less(gap, .003f, player.name + " missed switch centre");
+        Assert.Less(depth, .003f, player.name + " fingers went through switch");
+    }
+
+    [UnityTest]
     public IEnumerator LampContactOwnershipAndCancellation()
     {
         UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
@@ -66,7 +128,7 @@ public class ObjectInteractionTests
         Assert.IsFalse((bool)Call(lamp, "TryReserve", other, false), "Partner cannot reserve the same lamp");
         Assert.IsFalse((bool)Call(lamp, "PerformReservedAction", other), "Other player's contact is rejected");
         for (float until = Time.time + 7f; (bool)Prop(lamp, "IsOn") && Time.time < until;) yield return null;
-        Assert.IsFalse((bool)Prop(lamp, "IsOn"), "Actual DoorPush clip contact must switch lamp off");
+        Assert.IsFalse((bool)Prop(lamp, "IsOn"), "ObjectInteraction_Fast contact must switch lamp off");
         Assert.IsFalse(light.enabled);
         Assert.That(Vector3.Distance(player.GetComponent<Rigidbody>().position, point.position), Is.LessThan(.025f),
             "Alignment must bring the player to the selected point");

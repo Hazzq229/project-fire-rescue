@@ -81,12 +81,15 @@ public class GameplayPlayerSpawner : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    private int DefaultCharacterIndex(int slotIndex) =>
+        slotIndex == 1 && characterPrefabs != null && characterPrefabs.Length > 1 && characterPrefabs[1] ? 1 : 0;
+
     internal CapsuleCollider GetPreviewPlayerCollider()
     {
         for (int i = 0; i < _spawnedPlayers.Length; i++)
         {
             var slot = LocalCoopSession.GetPlayer(i);
-            int index = slot != null && slot.IsJoined ? slot.CharacterIndex : 0;
+            int index = slot != null && slot.IsJoined ? slot.CharacterIndex : DefaultCharacterIndex(i);
             if (characterPrefabs == null || index < 0 || index >= characterPrefabs.Length || !characterPrefabs[index])
                 continue;
             var prefab = i == 1 && player2PrefabOverride ? player2PrefabOverride : characterPrefabs[index];
@@ -152,7 +155,7 @@ public class GameplayPlayerSpawner : MonoBehaviour
 #if UNITY_EDITOR
         if (slot == null || !slot.IsJoined)
         {
-            LocalCoopSession.SetCharacterIndex(slotIndex, 0);
+            LocalCoopSession.SetCharacterIndex(slotIndex, DefaultCharacterIndex(slotIndex));
             slot = LocalCoopSession.GetPlayer(slotIndex);
             if (slot != null)
             {
@@ -214,6 +217,8 @@ public class GameplayPlayerSpawner : MonoBehaviour
 
         playerInput.gameObject.name = string.Format("Player{0}", slotIndex + 1);
         _spawnedPlayers[slotIndex] = playerInput;
+        if (playerInput.TryGetComponent<HPlayer.InteractionController>(out var interaction))
+            interaction.UseGameplayTiming = true;
         if (enableAdaptiveInteractionContext && !playerInput.TryGetComponent<TA.AdaptiveAnimation.AdaptiveAnimationManager>(out _))
             playerInput.gameObject.AddComponent<TA.AdaptiveAnimation.AdaptiveAnimationManager>();
 

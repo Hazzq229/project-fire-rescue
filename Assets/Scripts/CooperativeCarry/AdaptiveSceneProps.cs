@@ -204,7 +204,13 @@ namespace TA.AdaptiveAnimation
             bool surfaceGrip = settings ? settings.GripKind == ScenePropGripKind.BoxSurface :
                 visual.name.StartsWith("Props_Computer_01") || visual.name.StartsWith("Props_Table_01");
             var provider = root.AddComponent<ScenePropGripProvider>();
-            provider.Configure(shape, gripY, team, surfaceGrip);
+            bool sharedControls = team && root.scene.path == "Assets/Scenes/Gameloop_Demo.unity";
+            bool table = sharedControls && (visual.name.StartsWith("Props_Table_01") || visual.name.StartsWith("Props_Table_05"));
+            bool cornerGrip = false;
+            if (table)
+                cornerGrip = provider.ConfigureTableEnds(shape, gripY, surfaceGrip);
+            else
+                provider.Configure(shape, gripY, team, surfaceGrip);
             if (!team && settings && settings.GripKind == ScenePropGripKind.ManualSingle)
                 provider.ConfigureSingleContacts(settings.ManualGripA, settings.ManualGripB, settings.ManualCarryRotation);
             gripY = provider.GripHeight;
@@ -212,7 +218,7 @@ namespace TA.AdaptiveAnimation
             if (team)
             {
                 var carry = root.AddComponent<CooperativeCarryObject>();
-                carry.ConfigureProp(speedProfile, gripY); liftable = carry;
+                carry.ConfigureProp(speedProfile, gripY, sharedControls, cornerGrip); liftable = carry;
                 var glows = visual.GetComponentsInChildren<ProximityGlow>(true);
                 foreach (var glow in glows)
                     glow.UseCooperativePrompt();

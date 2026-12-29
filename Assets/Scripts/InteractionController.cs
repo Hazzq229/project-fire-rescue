@@ -43,6 +43,7 @@ namespace HPlayer
         public bool IsPickingUp { get; private set; }
         public bool IsPlacingDown { get; private set; }
         public Liftable PendingPickupObject => IsPickingUp && !IsPlacingDown ? pendingObject : null;
+        internal int PendingHoseSide { get; private set; }
         private Vector3 placementStart, placementTarget;
         private float placementContactTime = .763f;
         private bool placementWasKinematic;
@@ -51,6 +52,16 @@ namespace HPlayer
         private Quaternion placementRotation;
         private Quaternion placementStartRotation, placementTargetRotation;
         private bool placementCancelled;
+        private float blockedUntil;
+        internal bool UseGameplayTiming { get; set; }
+        internal bool IsAdaptiveDemo { get; private set; }
+        internal bool ResponsiveCarry { get; private set; }
+        internal static bool SupportsResponsiveCarry(string scenePath) =>
+            scenePath == "Assets/Scenes/AdaptiveAnimation_Demo.unity" ||
+            scenePath == "Assets/Scenes/Gameloop_Demo.unity";
+        internal bool CarryingResponsiveProp { get; private set; }
+        internal bool CarryingDemoSurvivor { get; private set; }
+        private static readonly int WalkingStateId = Animator.StringToHash("Base Layer.Walking");
         public Vector3 PlacementPosition { get; private set; }
         public bool ExternalInteractionLocked { get; set; }
 
@@ -60,8 +71,10 @@ namespace HPlayer
         public event Action OnInteractionEnd;
 
         private readonly HashSet<Collider> candidates = new HashSet<Collider>();
-        private readonly RaycastHit[] survivorReachHits = new RaycastHit[8];
+        private readonly RaycastHit[] reachHits = new RaycastHit[8];
         private Liftable currentCandidate;
+        private TA.AdaptiveAnimation.CooperativeHoseGrip releasedGrip;
+        private Vector3 releasePosition;
         private Liftable pendingObject;
         private SpringJoint grabJoint;
         private StableCarryAttachment stableCarry;
@@ -70,6 +83,8 @@ namespace HPlayer
         private float pickupRequestedAt;
         private static readonly int PickupId = Animator.StringToHash("Pickup");
         private static readonly int PickupStateId = Animator.StringToHash("Base Layer.Pickup");
+        private static readonly int PickupRateId = Animator.StringToHash("PickupRate");
+        private static readonly int IdleStateId = Animator.StringToHash("Base Layer.Idle 0");
 
         public Interactable SelectedObject =>
             currentCandidate != null ? currentCandidate : HeldObject;
@@ -82,6 +97,8 @@ namespace HPlayer
         {
             // Controller, movement, dan Rigidbody harus berada pada root yang sama.
             playerRb = GetComponent<Rigidbody>();
+            IsAdaptiveDemo = gameObject.scene.path == "Assets/Scenes/AdaptiveAnimation_Demo.unity";
+            ResponsiveCarry = SupportsResponsiveCarry(gameObject.scene.path);
             localInput = GetComponent<LocalPlayerInput>();
             if (!playerController) playerController = GetComponent<ThirdPersonPlayerController>();
             if (!animator) animator = GetComponentInChildren<Animator>();
@@ -90,6 +107,8 @@ namespace HPlayer
         private void Update()
         {
             RefreshCandidate();
+            if (currentCandidate is TA.AdaptiveAnimation.CooperativeHoseGrip station && station.Presentation && !IsPickingUp)
+                station.Presentation.Observe(station, transform);
             UpdatePlacement();
             if (IsPickingUp && !pickupEntered &&
                 Time.time - pickupRequestedAt > pickupStartTimeout)
@@ -99,38 +118,17 @@ namespace HPlayer
                 FinishPickup();
             }
 
-            if (!localInput || !localInput.IsReady)
+            bool inputReady = localInput && localInput.IsReady;
+            if (inputReady && localInput.GrabPressed) BeginInteraction();
+            if (inputReady && localInput.ThrowPressed) ThrowHeldObject();
+            if (!inputReady || !localInput.GrabHeld) EndInteraction();
+
+            // The cooperative hose has its own two-player pressure controller.
+            if (HeldObject && !(HeldObject is TA.AdaptiveAnimation.CooperativeHoseGrip) &&
+                HeldObject.TryGetComponent<HGame.Objects.HoseWaterController>(out var water))
             {
-                EndInteraction();
-                return;
-            }
-            if (localInput.GrabPressed) BeginInteraction();
-            if (localInput.ThrowPressed) ThrowHeldObject();
-            if (!localInput.GrabHeld) EndInteraction();
-            if (localInput.ToolPressed && !(HeldObject is TA.AdaptiveAnimation.CooperativeHoseGrip))
-            {
-                if (IsPickingUp || ExternalInteractionLocked)
-                {
-                    Debug.Log(
-                        "[Hose Input] Tunggu pickup selesai atau interaksi lain berakhir.",
-                        this);
-                }
-                else if (HeldObject == null)
-                {
-                    Debug.Log("[Hose Input] Player belum memegang objek.", this);
-                }
-                else if (HeldObject.TryGetComponent<
-                    HGame.Objects.HoseWaterController>(out var waterController))
-                {
-                    waterController.ToggleShooting();
-                }
-                else
-                {
-                    Debug.LogWarning(
-                        $"[Hose Input] Objek {HeldObject.name} tidak memiliki " +
-                        "HoseWaterController pada GameObject yang sama.",
-                        HeldObject);
-                }
+                bool spray = inputReady && !IsPickingUp && !ExternalInteractionLocked && localInput.ToolHeld;
+                if (water.IsShooting != spray) water.SetShooting(spray);
             }
         }
 
@@ -220,14 +218,42 @@ namespace HPlayer
                 survivor.WaitForPickupContact(this);
             }
             pendingObject = obj;
+            // The loose hose can swing across the player before the grab event.
+            PendingHoseSide = obj is TA.AdaptiveAnimation.CooperativeHoseGrip station
+                ? station.SideRelativeTo(transform) : 0;
             GetComponent<TA.AdaptiveAnimation.SurvivorCarryAnimation>()?.PreparePickup(obj, false);
             grabEventReceived = false;
             pickupEntered = false;
             IsPickingUp = true;
             pickupRequestedAt = Time.time;
             playerController.SetMovementLocked(true);
+            PlayPickup(obj);
+        }
+
+        private static bool IsSoloProp(Liftable item) =>
+            item && item.SupportsStableSingleCarry && !item.TryGetComponent<VictimAI>(out _) &&
+            !(item is TA.AdaptiveAnimation.CooperativeHoseGrip) &&
+            !(item is TA.AdaptiveAnimation.CooperativeCarryObject);
+
+        private bool IsResponsiveProp(Liftable item) => ResponsiveCarry && IsSoloProp(item) &&
+            item.TryGetComponent<StableCarryAttachment>(out var attachment) && attachment.isActiveAndEnabled &&
+            !item.TryGetComponent<TA.AdaptiveAnimation.SurvivorGripProvider>(out _) &&
+            !item.TryGetComponent<HoseWaterController>(out _);
+
+        private void PlayPickup(Liftable item)
+        {
             animator.ResetTrigger(PickupId);
-            animator.SetTrigger(PickupId);
+            bool quick = UseGameplayTiming && IsSoloProp(item);
+            bool propPickup = !IsPlacingDown && IsResponsiveProp(item);
+            foreach (var parameter in animator.parameters)
+                if (parameter.nameHash == PickupRateId && parameter.type == AnimatorControllerParameterType.Float)
+                {
+                    // DemoPlayer previously had a fixed rate for placement and every other interaction.
+                    animator.SetFloat(PickupRateId, propPickup ? 1.45f : quick && !IsAdaptiveDemo ? 1.3f : 1f);
+                    break;
+                }
+            if (quick || propPickup) animator.CrossFadeInFixedTime(PickupStateId, .05f, 0, 0f);
+            else animator.SetTrigger(PickupId);
         }
 
         public void NotifyPickupEntered()
@@ -242,7 +268,14 @@ namespace HPlayer
             grabEventReceived = true;
             if (IsPlacingDown)
             {
+                bool quick = UseGameplayTiming && IsSoloProp(HeldObject);
                 CompletePlacement();
+                if (placementCancelled) PlayBlockedFeedback();
+                else if (quick && !HeldObject)
+                {
+                    FinishPickup();
+                    if (animator.HasState(0, IdleStateId)) animator.CrossFadeInFixedTime(IdleStateId, .08f, 0);
+                }
                 return;
             }
             Liftable obj = pendingObject;
@@ -266,6 +299,15 @@ namespace HPlayer
             else if (Vector3.Distance(handTransform.position, obj.GetGrabPoint(handTransform.position)) > maxPickupReach)
                 return;
             PickUpObject(obj);
+            if (HeldObject != obj || !playerController) return;
+            if (CarryingResponsiveProp)
+            {
+                // Ownership and collision-safe attachment are confirmed at Pickup_Grab.
+                playerController.SetMovementLocked(false);
+                int next = playerController.RequestedMove.sqrMagnitude > .001f ? WalkingStateId : IdleStateId;
+                if (animator.HasState(0, next)) animator.CrossFadeInFixedTime(next, .10f, 0);
+            }
+            else if (UseGameplayTiming && IsSoloProp(obj)) playerController.SetMovementLocked(false);
         }
 
         public void NotifyPickupExited()
@@ -294,6 +336,7 @@ namespace HPlayer
             }
             IsPlacingDown = false;
             IsPickingUp = false;
+            PendingHoseSide = 0;
             pickupEntered = false;
             pendingObject = null;
             placementGuard = null; placementBodies = null;
@@ -318,16 +361,33 @@ namespace HPlayer
             candidates.RemoveWhere(c => !c || !c.enabled || !c.gameObject.activeInHierarchy);
             if (HeldObject || !handTransform) return;
             float nearest = float.PositiveInfinity;
+            TA.AdaptiveAnimation.CooperativeHoseGrip nearestGrip = null;
+            float gripDistance = float.PositiveInfinity;
             foreach (Collider col in candidates)
             {
                 Liftable obj = col.GetComponentInParent<Liftable>();
                 if (!obj || !obj.isActiveAndEnabled || !obj.CanBePickedUp() ||
                     obj.Holders.Contains(this) || obj.TryGetComponent<VictimAI>(out _)) continue;
                 float distance = Vector3.Distance(col.ClosestPoint(handTransform.position), handTransform.position);
+                // After a team drop both hand triggers can point at the nozzle.
+                // Rank the demo's overlapping grips from each player's stance.
+                if (obj is TA.AdaptiveAnimation.CooperativeHoseGrip grip && grip.Presentation)
+                {
+                    Vector3 offset = grip.transform.position - transform.position;
+                    offset.y = 0f;
+                    if (offset.sqrMagnitude < gripDistance)
+                    {
+                        nearestGrip = grip;
+                        gripDistance = offset.sqrMagnitude;
+                    }
+                }
                 if (distance >= nearest) continue;
                 nearest = distance;
                 currentCandidate = obj;
             }
+            if (nearestGrip && currentCandidate is TA.AdaptiveAnimation.CooperativeHoseGrip selected &&
+                selected.Hose == nearestGrip.Hose)
+                currentCandidate = nearestGrip;
 
             // The navigation capsule stays upright when the visible survivor falls away from it.
             // Use the animated body for selection and the same body for the pickup event.
@@ -361,6 +421,30 @@ namespace HPlayer
                 if (distance > nearest || !CanReachSurvivor(survivor, point)) continue;
                 nearest = distance;
                 currentCandidate = obj;
+            }
+
+            // Stepping away clears the preference, not the loose grip itself.
+            if (releasedGrip && (!releasedGrip.CanBePickedUp() || !releasedGrip.isActiveAndEnabled ||
+                (playerRb.position - releasePosition).sqrMagnitude > .35f * .35f))
+                releasedGrip = null;
+
+            var selectedGrip = currentCandidate as TA.AdaptiveAnimation.CooperativeHoseGrip;
+            if (currentCandidate && !selectedGrip) return;
+            var dropped = TA.AdaptiveAnimation.CooperativeHoseGrip.Dropped;
+            for (int i = 0; i < dropped.Count; i++)
+            {
+                var grip = dropped[i];
+                if (!grip || !grip.Presentation || grip.gameObject.scene != gameObject.scene ||
+                    !grip.Hose || !grip.Hose.isActiveAndEnabled || !grip.CanBePickedUp() ||
+                    (selectedGrip && selectedGrip.Hose != grip.Hose)) continue;
+
+                Vector3 offset = grip.transform.position - transform.position;
+                offset.y = 0f;
+                if (grip != releasedGrip && offset.sqrMagnitude >= gripDistance) continue;
+                if (!grip.Hose.CanRegrab(playerRb, grip, reachHits)) continue;
+                currentCandidate = grip;
+                if (grip == releasedGrip) break;
+                gripDistance = offset.sqrMagnitude;
             }
         }
 
@@ -409,7 +493,7 @@ namespace HPlayer
             Vector3 direction = bodyPoint - origin;
             float gap = direction.magnitude - endClearance;
             if (gap <= 0f) return true;
-            var hits = survivorReachHits;
+            var hits = reachHits;
             int count = Physics.RaycastNonAlloc(origin, direction.normalized, hits, gap,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             if (count == hits.Length)
@@ -452,11 +536,16 @@ namespace HPlayer
             // PickUp() milik Liftable tidak mengembalikan bool: cek daftar holder.
             if (!obj.Holders.Contains(this)) return;
             HeldObject = obj;
+            releasedGrip = null;
             currentCandidate = null;
             if (obj is TA.AdaptiveAnimation.CooperativeCarryObject || obj is TA.AdaptiveAnimation.CooperativeHoseGrip) return;
             if (attachment)
             {
                 stableCarry = attachment;
+                CarryingResponsiveProp = IsResponsiveProp(obj);
+                // Keep the survivor pickup event and shoulder lift separate from prop pickup timing.
+                CarryingDemoSurvivor = ResponsiveCarry &&
+                    obj.TryGetComponent<TA.AdaptiveAnimation.SurvivorGripProvider>(out var grip) && grip.isActiveAndEnabled;
                 attachment.BeginCarry(this, carryAnchor, obj.LiftDirectionOffset);
                 playerController.SetMovementState(obj.SpeedPenalty, null);
                 return;
@@ -500,8 +589,15 @@ namespace HPlayer
             DestroyGrabJoint();
             StableCarryAttachment attachment = stableCarry;
             stableCarry = null;
+            CarryingResponsiveProp = false;
+            CarryingDemoSurvivor = false;
             Vector3 releaseVelocity = playerRb ? playerRb.GetPointVelocity(obj.transform.position) : Vector3.zero;
             HeldObject = null;
+            if (obj is TA.AdaptiveAnimation.CooperativeHoseGrip grip && grip.Presentation)
+            {
+                releasedGrip = grip;
+                releasePosition = playerRb.position;
+            }
             // Callback Liftable selesai dahulu, lalu pulihkan keadaan sebelum pickup.
             obj.Drop(this);
             if (attachment) attachment.EndCarry(releaseVelocity);
@@ -552,7 +648,11 @@ namespace HPlayer
             foreach (var holder in holders)
                 if (holder is InteractionController partner && (partner.IsPickingUp || partner.ExternalInteractionLocked)) return;
             var owner = holders.Length > 0 ? holders[0] as InteractionController : null;
-            if (!owner || !owner.TryPlanPlacement(HeldObject, out Vector3 target)) return;
+            if (!owner || !owner.TryPlanPlacement(HeldObject, out Vector3 target))
+            {
+                PlayBlockedFeedback();
+                return;
+            }
             Quaternion rotation = owner.placementRotation;
             foreach (var holder in holders)
                 if (holder is InteractionController partner) partner.BeginPlaceLocal(target, rotation);
@@ -582,8 +682,7 @@ namespace HPlayer
             if (!(HeldObject is TA.AdaptiveAnimation.CooperativeCarryObject))
                 HeldObject.Rigidbody.isKinematic = true;
             playerController.SetMovementLocked(true);
-            animator.ResetTrigger(PickupId);
-            animator.SetTrigger(PickupId);
+            PlayPickup(HeldObject);
         }
 
         private bool TryPlanPlacement(Liftable item, out Vector3 target)
@@ -753,13 +852,29 @@ namespace HPlayer
             grabJoint = null;
         }
 
+        // Keep the rejection cue independent of the carry anchor, colliders and IK targets.
+        internal void PlayBlockedFeedback() => blockedUntil = Time.time + .55f;
+
+        private void OnGUI()
+        {
+            if (Time.time >= blockedUntil || !HeldObject) return;
+            var view = playerController ? playerController.GetActiveCameraTransform() : null;
+            var camera = view ? view.GetComponent<Camera>() : Camera.main;
+            if (!camera) return;
+            Vector3 point = camera.WorldToScreenPoint(transform.position + Vector3.up * 1.6f);
+            if (point.z <= 0f || !camera.pixelRect.Contains(point)) return;
+            GUI.Box(new Rect(point.x - 54f, Screen.height - point.y - 24f, 108f, 24f), "Terhalang");
+        }
+
         private void OnDisable()
         {
+            blockedUntil = 0f;
             FinishPickup();
             EndInteraction();
             if (HeldObject) DropObject(HeldObject);
             else DestroyGrabJoint();
             candidates.Clear();
+            releasedGrip = null;
             currentCandidate = null;
         }
     }

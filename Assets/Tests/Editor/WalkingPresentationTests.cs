@@ -134,7 +134,12 @@ public class WalkingPresentationTests
         try
         {
             var unsupportedPivots = new List<string>();
-            foreach (var (angle, leadIn) in new[] { (0, .52f), (90, .52f), (180, .52f), (180, .59f), (180, .66f) })
+            // Vary the turn onset so both the inside and outside leg take the first support step.
+            foreach (var (angle, leadIn) in new[]
+            {
+                (0, .52f), (90, .52f), (180, .52f), (180, .59f), (180, .66f),
+                (90, .59f), (90, .66f)
+            })
             {
                 Keys();
                 Position(players[0], new Vector3(30.65f, .35f, 29.15f), Quaternion.identity);
@@ -415,7 +420,7 @@ public class WalkingPresentationTests
         var player = GameObject.Find("Player1"); var actor = C(player, "HPlayer.InteractionController");
         var mover = C(player, "ThirdPersonPlayerController");
         Position(player, new Vector3(30f, .35f, 28f), Quaternion.identity);
-        Position(GameObject.Find("Player2"), new Vector3(35f, .35f, 28f), Quaternion.identity);
+        Position(GameObject.Find("Player2"), new Vector3(35f, .35f, 33f), Quaternion.identity);
         var computer = GameObject.Find("Carry_Props_Computer_01");
         Position(computer, new Vector3(30f, .75f, 28.65f), Quaternion.identity);
         var item = C(computer, "HInteractions.Liftable");
@@ -431,6 +436,26 @@ public class WalkingPresentationTests
         float actual = Vector3.ProjectOnPlane(player.GetComponent<Rigidbody>().position - start, Vector3.up).magnitude / (Time.time - started);
         Assert.That(actual, Is.EqualTo(expected).Within(.055f), "Loaded movement keeps the established base-speed penalty");
         Assert.That(player.GetComponent<Animator>().GetFloat("LocomotionRate"), Is.EqualTo(actual).Within(.07f));
+        var load = C(computer, "TA.AdaptiveAnimation.CarryAnimationLoad");
+        float previous = (float)P(mover, "BaseMoveSpeed");
+        foreach (float kg in new[] { 10f, 15f, 20f, 30f })
+        {
+            Call(load, "Configure", kg);
+            yield return Wait(.5f);
+            float target = (float)P(mover, "BaseMoveSpeed") * (1f - (float)P(item, "SpeedPenalty"));
+            Assert.Less(target, previous, "Each heavier load should lower the speed cap");
+            previous = target;
+            Vector3 from = player.GetComponent<Rigidbody>().position;
+            float startTime = Time.fixedTime;
+            yield return Wait(.8f);
+            float measured = Vector3.ProjectOnPlane(player.GetComponent<Rigidbody>().position - from, Vector3.up).magnitude /
+                             (Time.fixedTime - startTime);
+            float rate = player.GetComponent<Animator>().GetFloat("LocomotionRate");
+            Debug.Log($"Load {kg} kg target={target:F3} actual={measured:F3} m/s rate={rate:F3}");
+            Assert.AreSame(item, P(actor, "HeldObject"));
+            Assert.That(measured, Is.EqualTo(target).Within(.055f));
+            Assert.That(rate, Is.EqualTo(measured).Within(.07f));
+        }
         Keys(); Call(actor, "ReleaseHeldObject"); yield return Wait(.8f);
         // The released computer remains solid. Move the fixture clear before
         // measuring unladen recovery rather than walking directly into it.
@@ -448,12 +473,24 @@ public class WalkingPresentationTests
         public Vector3[] samples;
         public Vector3 centroid;
     }
-    static SkinnedMeshRenderer[] HeadSkins(GameObject player, Transform proxy)
+    static SkinnedMeshRenderer[] HeadSkins(GameObject visual, Transform head, bool cat)
     {
-        var skins = new List<SkinnedMeshRenderer>();
-        foreach (var renderer in player.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            if (renderer.enabled && renderer.bones.Length == 1 && renderer.bones[0] == proxy) skins.Add(renderer);
-        return skins.ToArray();
+        var skins = visual.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+            .Where(r => r.enabled && r.rootBone == head).ToArray();
+        var expected = cat
+            ? new[] { "Kepala", "Alis", "Hidung", "Kumis atas", "Kumis bawah", "Mata", "Telinga", "Helm" }
+                .Select(part => "Kucing Rig | " + part).ToArray()
+            : new[] { "Kepala", "Alis", "Bulu_Mata", "Gigi", "Hidung", "LIdah", "Mata", "Telinga", "Topi_Pemadam" };
+        CollectionAssert.AreEquivalent(expected,
+            skins.Where(s => !s.name.EndsWith(" (Outline)", StringComparison.Ordinal)).Select(s => s.name).ToArray(),
+            "The full face and helmet must follow the same head");
+        foreach (var skin in skins)
+        {
+            if (!cat) Assert.AreEqual(1, skin.bones.Length, skin.name);
+            CollectionAssert.Contains(skin.bones, head, skin.name);
+            Assert.IsTrue(AssetDatabase.Contains(skin.sharedMesh), "Runtime head shape must use persistent mesh assets");
+        }
+        return skins;
     }
     static HeadShape Shape(SkinnedMeshRenderer renderer, Transform proxy, Mesh scratch)
     {
@@ -514,18 +551,26 @@ public class WalkingPresentationTests
             Position(player, new Vector3(28f, .35f, 28f), Quaternion.identity);
             Position(other, new Vector3(35f, .35f, 28f), Quaternion.identity);
             yield return Wait(.4f);
-            var follower = player.GetComponentInChildren(T("TA.AdaptiveAnimation.CharacterRigidHeadFollower"));
-            Assert.IsNotNull(follower, "The spawned model must use the saved rigid-head follow setup");
-            var proxy = (Transform)P(follower, "RigidRoot"); var source = (Transform)P(follower, "SourceHead");
-            var skins = HeadSkins(player, proxy);
-            CollectionAssert.AreEquivalent(new[] { "Kepala", "Alis", "Bulu_Mata", "Gigi", "Hidung", "LIdah", "Mata", "Telinga", "Topi_Pemadam" },
-                skins.Where(s => !s.name.EndsWith(" (Outline)", StringComparison.Ordinal)).Select(s => s.name).ToArray(),
-                "The full face and helmet must follow the same rigid head");
-            foreach (var skin in skins)
+            using var model = new SerializedObject(C(player, "TA.AdaptiveAnimation.CharacterModelSlot"));
+            var visual = (GameObject)model.FindProperty("generatedVisuals").objectReferenceValue;
+            bool cat = slot == 1;
+            Assert.AreEqual(cat ? "Kucing" : "Rubah_P1", model.FindProperty("appliedModel").objectReferenceValue.name);
+            Transform proxy, source;
+            if (cat)
             {
-                Assert.AreSame(proxy, skin.rootBone);
-                Assert.IsTrue(AssetDatabase.Contains(skin.sharedMesh), "Runtime head shape must use persistent mesh assets");
+                // Kucing is skinned directly to the mirrored head, without Rubah's scale compensation.
+                proxy = visual.GetComponentsInChildren<Transform>().Single(t => t.name == "spine.006");
+                var skeleton = (Transform)model.FindProperty("skeletonRoot").objectReferenceValue;
+                source = skeleton.GetComponentsInChildren<Transform>(true).Single(t => t.name == proxy.name);
             }
+            else
+            {
+                var follower = C(visual, "TA.AdaptiveAnimation.CharacterRigidHeadFollower");
+                Assert.IsNotNull(follower, "Rubah must use the saved rigid-head follow setup");
+                proxy = (Transform)P(follower, "RigidRoot"); source = (Transform)P(follower, "SourceHead");
+            }
+            var skins = HeadSkins(visual, proxy, cat);
+            Vector3 restOffset = proxy.localPosition;
             var scratch = new Mesh();
             float maximum = 0f;
             try
@@ -536,8 +581,19 @@ public class WalkingPresentationTests
                 {
                     yield return Wait(.05f);
                     if (sample == 20) Keys(slot == 0 ? "D" : "RightArrow");
-                    Assert.Less(Vector3.Distance(proxy.position, source.position), .001f, "Rigid head must follow the mirrored head position");
-                    Assert.Less(Quaternion.Angle(proxy.rotation, source.rotation), .1f, "Head look and lean rotation must remain available");
+                    if (cat)
+                    {
+                        Assert.Less(Vector3.Distance(proxy.localPosition, restOffset), .001f, "Kucing's head must stay attached to the neck");
+                        Assert.Less(Quaternion.Angle(proxy.localRotation, source.localRotation), .1f, "Kucing must mirror the animated head");
+                        if (sample == 10 || sample == 22)
+                            HoseCheck("CaptureShoulder", $"Temp/Kucing-Head-{sample}.png", proxy.position + Vector3.up * .25f,
+                                new Vector3(.6f, .25f, 2.3f));
+                    }
+                    else
+                    {
+                        Assert.Less(Vector3.Distance(proxy.position, source.position), .001f, "Rigid head must follow the mirrored head position");
+                        Assert.Less(Quaternion.Angle(proxy.rotation, source.rotation), .1f, "Head look and lean rotation must remain available");
+                    }
                     Vector3 scale = proxy.lossyScale;
                     Assert.Less(Mathf.Abs(scale.x - scale.y), .0001f);
                     Assert.Less(Mathf.Abs(scale.x - scale.z), .0001f);

@@ -32,6 +32,9 @@ namespace TA.AdaptiveAnimation
         [SerializeField, Min(10f)] private float aimSpeed = 220f;
         [SerializeField, Min(30f)] private float bodyTurnSpeed = 540f;
         [SerializeField] private bool showHUD = true;
+        [SerializeField] private bool showWorldPressureBar;
+        private RectTransform pressureBar;
+        private UnityEngine.UI.Image pressureFill;
         [SerializeField] private LineRenderer supportSegment;
         private float yaw, pressure, burstNoticeUntil;
         private int reelDirection;
@@ -39,6 +42,7 @@ namespace TA.AdaptiveAnimation
         private CollisionDetectionMode savedCollision;
         private readonly List<(Collider hose, Collider player)> ignoredCollisions = new();
         private Rigidbody capturedRearPointRb;
+        private Rigidbody rearGuide, frontGuide;
         public float Pressure => pressure;
         public int ReelDirection => reelDirection;
         public int BurstCount { get; private set; }
@@ -69,6 +73,8 @@ namespace TA.AdaptiveAnimation
 
         private void Awake()
         {
+            if (gameObject.scene.path == "Assets/Scenes/AdaptiveAnimation_Demo.unity" && cable)
+                gameObject.AddComponent<DemoHosePresentation>().Bind(this, cable, frontGrip, rearGrip);
             if (rearGrip && rearGrip.transform.parent != null)
                 rearGrip.transform.SetParent(null, true);
         }
@@ -149,7 +155,7 @@ namespace TA.AdaptiveAnimation
             {
                 float rearDist = RearPlayer
                     ? Vector3.Distance(cable.SourcePosition, RearPlayer.GetComponent<Rigidbody>().position)
-                    : (FrontPlayer ? Mathf.Max(0f, Vector3.Distance(cable.SourcePosition, frontGrip.transform.position) - separation) : 0f);
+                    : (FrontPlayer ? Mathf.Max(0f, Vector3.Distance(cable.SourcePosition, frontTetherPosition) - separation) : 0f);
                 float lower = Mathf.Max(minimumLength, rearDist + separation + .25f);
                 float wanted = Mathf.Clamp(current - reelStep, lower, maximumLength);
                 cable.SetCableLength(wanted);
@@ -236,7 +242,7 @@ namespace TA.AdaptiveAnimation
             // Use RearPlayer body position (not rearGrip which may lag a frame) for distance check.
             float rearDist = RearPlayer
                 ? Vector3.Distance(cable.SourcePosition, RearPlayer.GetComponent<Rigidbody>().position)
-                : Mathf.Max(0f, Vector3.Distance(cable.SourcePosition, frontGrip.transform.position) - separation);
+                : Mathf.Max(0f, Vector3.Distance(cable.SourcePosition, frontTetherPosition) - separation);
             float lower = Mathf.Max(minimumLength, rearDist + separation + .25f);
             float wanted = cable.CableLength + reelDirection * reelSpeed * dt;
             // Never shorten through the operators or force the nozzle to teleport.
@@ -352,7 +358,7 @@ namespace TA.AdaptiveAnimation
                 // Cable length from hydrant check for Rear (smooth arc sliding along max radius)
                 if (cable)
                 {
-                    Vector3 rearPos = rearGrip ? rearGrip.transform.position : rearRb.position;
+                    Vector3 rearPos = rearTetherPosition;
                     float maxRearCable = Mathf.Max(0.5f, cable.CableLength - separation);
                     Vector3 constrained = ConstrainToCableRadius(cable.SourcePosition, rearPos, deltaRear, maxRearCable);
                     if ((constrained - deltaRear).sqrMagnitude > 0.000001f)
@@ -382,7 +388,7 @@ namespace TA.AdaptiveAnimation
                 // Cable length from hydrant check for Rear (smooth arc sliding along max radius)
                 if (cable)
                 {
-                    Vector3 rearPos = rearGrip ? rearGrip.transform.position : rearRb.position;
+                    Vector3 rearPos = rearTetherPosition;
                     float maxRearCable = Mathf.Max(0.5f, cable.CableLength - separation);
                     Vector3 constrained = ConstrainToCableRadius(cable.SourcePosition, rearPos, deltaRear, maxRearCable);
                     if ((constrained - deltaRear).sqrMagnitude > 0.000001f)
@@ -406,7 +412,7 @@ namespace TA.AdaptiveAnimation
                     Vector3 allowedRearAdjust = desiredRearAdjust;
                     if (cable)
                     {
-                        Vector3 rearPos = rearGrip ? rearGrip.transform.position : rearRb.position;
+                        Vector3 rearPos = rearTetherPosition;
                         float maxRearCable = Mathf.Max(0.5f, cable.CableLength - separation);
                         Vector3 combinedRear = ConstrainToCableRadius(cable.SourcePosition, rearPos, deltaRear + desiredRearAdjust, maxRearCable);
                         allowedRearAdjust = combinedRear - deltaRear;
@@ -441,7 +447,7 @@ namespace TA.AdaptiveAnimation
             if (cable && actor == FrontPlayer)
             {
                 // Front: smoothly arcs around total cable length from hydrant.
-                Vector3 constrained = ConstrainToCableRadius(cable.SourcePosition, frontGrip.transform.position, delta, cable.CableLength);
+                Vector3 constrained = ConstrainToCableRadius(cable.SourcePosition, frontTetherPosition, delta, cable.CableLength);
                 if ((constrained - delta).sqrMagnitude > 0.000001f)
                     delta = SafeDelta(rb, constrained);
             }
@@ -591,6 +597,22 @@ namespace TA.AdaptiveAnimation
             return blocked;
         }
 
+        internal bool CanRegrab(Rigidbody player, CooperativeHoseGrip grip, RaycastHit[] hits)
+        {
+            if (!grip.TryGetComponent<BoxCollider>(out var trigger) || !trigger.enabled) return false;
+            Vector3 origin = player.position + Vector3.up * .25f;
+            Vector3 delta = trigger.ClosestPoint(origin) - origin;
+            // Use the surface of the loose grip, which can roll or swing after release.
+            const float reach = 1f;
+            if (delta.sqrMagnitude > reach * reach) return false;
+            int count = Physics.RaycastNonAlloc(origin, delta.normalized, hits, delta.magnitude,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (count == hits.Length) return false;
+            for (int i = 0; i < count; i++)
+                if (!ShouldIgnoreSweepHit(player, hits[i].collider)) return false;
+            return true;
+        }
+
         private bool ShouldIgnoreSweepHit(Rigidbody body, Collider other)
         {
             if (!other || other.isTrigger) return true;
@@ -603,12 +625,36 @@ namespace TA.AdaptiveAnimation
             return Physics.GetIgnoreLayerCollision(body.gameObject.layer, other.gameObject.layer);
         }
 
+        // Preserve the original movement and reel reference points while the grips
+        // follow the arms. Sample them at the same physics step as the old mounts.
+        private Vector3 frontTetherPosition, rearTetherPosition;
+
         private void AttachNozzle()
         {
             var leader = FrontPlayer ? FrontPlayer : RearPlayer;
             if (!leader) return;
-            Vector3 position = leader.GetComponent<Rigidbody>().position + Vector3.up * handHeight + Forward * handForward;
-            if (!FrontPlayer) position += Forward * separation;
+            Vector3 root = leader.GetComponent<Rigidbody>().position;
+            frontTetherPosition = root + Vector3.up * handHeight + Forward * handForward;
+            Vector3 position = FrontPlayer
+                ? root + FlatRotation * (frontGrip.Presentation
+                    ? DemoHosePresentation.FrontMount
+                    : HoseGripProvider.NozzleMount(frontGrip.PickupSide))
+                : frontTetherPosition + Forward * separation;
+            if (HasTeam)
+            {
+                // The rigid coupling extends back from the nozzle. Slide it
+                // through the supporting palm when the partner crowds it.
+                Vector3 partner = RearPlayer.transform.position + RearPlayer.transform.right * HoseGripProvider.ShoulderCenter;
+                Vector3 delta = Vector3.ProjectOnPlane(position - partner, Vector3.up);
+                float along = Vector3.Dot(delta, Forward);
+                float across = (delta - Forward * along).magnitude;
+                const float clearance = .56f;
+                if (across < clearance && along > 0f)
+                {
+                    float required = Mathf.Sqrt(clearance * clearance - across * across) + .32f;
+                    position += Forward * Mathf.Clamp(required - along, 0f, .25f);
+                }
+            }
             frontGrip.Rigidbody.position = position;
             frontGrip.Rigidbody.rotation = FlatRotation;
             FollowRearGrip();
@@ -632,13 +678,89 @@ namespace TA.AdaptiveAnimation
             return cable.Points[index];
         }
 
+        // Only the two intermediate joints of the three-link hand-held span
+        // need guidance. Leave the spring chain to the hydrant free to reel.
+        private void GuideHeldSpan(Vector3 shoulder)
+        {
+            int end = cable.Points.Count - 1;
+            int incoming = end - rearGripConnectorDistance - 1;
+            // Keep the incoming link tangent to the outside of the sleeve.
+            // Project only inward motion, leaving the reel and gravity free.
+            if (incoming > 0 && cable.Points[incoming].TryGetComponent<Rigidbody>(out var point) && !point.isKinematic)
+            {
+                Vector3 outward = RearPlayer.transform.right * rearGrip.PickupSide;
+                float inset = Vector3.Dot(shoulder - point.position, outward);
+                if (inset > 0f)
+                {
+                    point.position += outward * inset;
+                    point.velocity -= outward * Mathf.Min(0f, Vector3.Dot(point.velocity, outward));
+                }
+            }
+
+            if (!HasTeam || rearGripConnectorDistance != 3 || end < 4) return;
+            if (!rearGuide) rearGuide = cable.Points[end - 2].GetComponent<Rigidbody>();
+            if (!frontGuide) frontGuide = cable.Points[end - 1].GetComponent<Rigidbody>();
+            if (!rearGuide || !frontGuide) return;
+            Vector3 nozzle = frontGrip.Rigidbody.position;
+            Vector3 rearCenter = RearPlayer.transform.position + RearPlayer.transform.right * HoseGripProvider.ShoulderCenter;
+            Vector3 frontCenter = FrontPlayer.transform.position + FlatRotation * Vector3.right * HoseGripProvider.ShoulderCenter;
+            Vector3 a = Vector3.Lerp(shoulder, nozzle, 1f / 3f);
+            Vector3 b = Vector3.Lerp(shoulder, nozzle, 2f / 3f);
+            // Prefer a straight span. For crossed grips, compare short detours
+            // around the padded shoulders without moving either operator.
+            float Clearance(Vector3 p, Vector3 q) => Mathf.Min(
+                BodyDistance(p, q, rearCenter), BodyDistance(p, q, frontCenter));
+            const float radius = .53f;
+            if (Clearance(shoulder, nozzle) < radius)
+            {
+                Quaternion rearRotation = RearPlayer.transform.rotation;
+                Quaternion frontRotation = FlatRotation;
+                float best = float.PositiveInfinity;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 from = GuideCorner(rearCenter, shoulder.y, rearRotation, i);
+                    float first = Clearance(shoulder, from);
+                    for (int j = 0; j < 8; j++)
+                    {
+                        Vector3 to = GuideCorner(frontCenter, nozzle.y, frontRotation, j);
+                        float clearance = Mathf.Min(first, Mathf.Min(Clearance(from, to), Clearance(to, nozzle)));
+                        float score = Vector3.Distance(shoulder, from) + Vector3.Distance(from, to) +
+                            Vector3.Distance(to, nozzle) + 30f * Mathf.Max(0f, radius - clearance);
+                        if (score >= best) continue;
+                        best = score;
+                        a = from;
+                        b = to;
+                    }
+                }
+            }
+            rearGuide.isKinematic = frontGuide.isKinematic = true;
+            rearGuide.position = a;
+            frontGuide.position = b;
+        }
+
+        private static Vector3 GuideCorner(Vector3 center, float height, Quaternion rotation, int index)
+        {
+            center.y = height;
+            return center + rotation * Quaternion.Euler(0, 45f * index, 0) * Vector3.forward * .75f;
+        }
+
+        private static float BodyDistance(Vector3 a, Vector3 b, Vector3 center)
+        {
+            Vector3 line = b - a, delta = center - a;
+            line.y = delta.y = 0f;
+            float t = Mathf.Clamp01(Vector3.Dot(delta, line) / Mathf.Max(.00001f, line.sqrMagnitude));
+            return (delta - line * t).magnitude;
+        }
+
         private void FollowRearGrip()
         {
             if (!rearGrip) return;
             if (RearPlayer)
             {
                 var rearRb = RearPlayer.GetComponent<Rigidbody>();
-                Vector3 rearHandPos = rearRb.position + Vector3.up * handHeight + RearPlayer.transform.forward * handForward;
+                rearTetherPosition = rearRb.position + Vector3.up * handHeight + RearPlayer.transform.forward * handForward;
+                Vector3 rearHandPos = rearRb.position + RearPlayer.transform.rotation *
+                    HoseGripProvider.ShoulderMount(rearGrip.PickupSide);
                 if (rearGrip.Rigidbody)
                 {
                     rearGrip.Rigidbody.position = rearHandPos;
@@ -663,6 +785,7 @@ namespace TA.AdaptiveAnimation
                     pointRb.isKinematic = true;
                     pointRb.position = rearHandPos;
                     pointRb.rotation = RearPlayer.transform.rotation;
+                    GuideHeldSpan(rearHandPos);
                 }
                 return;
             }
@@ -729,21 +852,81 @@ namespace TA.AdaptiveAnimation
                     capturedRearPointRb.isKinematic = false;
                     capturedRearPointRb = null;
                 }
+                if (rearGuide) rearGuide.isKinematic = false;
+                if (frontGuide) frontGuide.isKinematic = false;
+                rearGuide = frontGuide = null;
                 captured = false;
             }
             finally { releasing = false; }
         }
-        private void OnDisable() { if (Application.isPlaying) ReleaseTeam(); }
+        private void OnDisable()
+        {
+            if (pressureBar) pressureBar.gameObject.SetActive(false);
+            if (Application.isPlaying) ReleaseTeam();
+        }
+
+        private void OnDestroy()
+        {
+            if (pressureBar) Destroy(pressureBar.gameObject);
+        }
 
         private void LateUpdate()
         {
             if (supportSegment) supportSegment.enabled = false;
             if (!RearPlayer) FollowRearGrip();
+            UpdateWorldPressureBar();
+        }
+
+        private void CreatePressureBar()
+        {
+            var root = new GameObject("HosePressureWorldBar", typeof(RectTransform), typeof(Canvas), typeof(UnityEngine.UI.Image));
+            var canvas = root.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 50;
+            pressureBar = (RectTransform)root.transform;
+            pressureBar.sizeDelta = new Vector2(120f, 18f);
+            pressureBar.localScale = Vector3.one * .008f;
+            var background = root.GetComponent<UnityEngine.UI.Image>();
+            background.raycastTarget = false;
+            background.color = new Color(.08f, .1f, .14f, .85f);
+            var inset = new GameObject("Inset", typeof(RectTransform)).GetComponent<RectTransform>();
+            inset.SetParent(pressureBar, false);
+            inset.anchorMin = Vector2.zero;
+            inset.anchorMax = Vector2.one;
+            inset.offsetMin = Vector2.one * 2f;
+            inset.offsetMax = -inset.offsetMin;
+            pressureFill = new GameObject("Fill", typeof(RectTransform), typeof(UnityEngine.UI.Image)).GetComponent<UnityEngine.UI.Image>();
+            pressureFill.raycastTarget = false;
+            var fill = pressureFill.rectTransform;
+            fill.SetParent(inset, false);
+            fill.anchorMin = Vector2.zero;
+            fill.anchorMax = Vector2.up;
+            fill.offsetMin = fill.offsetMax = Vector2.zero;
+        }
+
+        private void UpdateWorldPressureBar()
+        {
+            bool burst = Time.time < burstNoticeUntil;
+            bool visible = showWorldPressureBar && Time.timeScale > 0f && (HasTeam || burst);
+            if (visible && !pressureBar) CreatePressureBar();
+            if (pressureBar && pressureBar.gameObject.activeSelf != visible) pressureBar.gameObject.SetActive(visible);
+            if (!visible) return;
+
+            pressureBar.position = HasTeam
+                ? (FrontPlayer.transform.position + RearPlayer.transform.position) * .5f + Vector3.up * 1.85f
+                : transform.position + Vector3.up * 1.4f;
+            var cam = Camera.main;
+            if (cam) pressureBar.rotation = cam.transform.rotation;
+            float ratio = burst ? 1f : Mathf.Clamp01(pressure / burstPressure);
+            pressureFill.rectTransform.anchorMax = new Vector2(ratio, 1f);
+            pressureFill.color = burst || pressure > 1f
+                ? Color.Lerp(new Color(1f, .25f, .1f), Color.white, .225f * (1f + Mathf.Sin(Time.time * 24f)))
+                : pressure > .8f ? new Color(1f, .78f, .12f) : new Color(.18f, .85f, 1f);
         }
 
         private void OnGUI()
         {
-            if (!showHUD) return;
+            if (!showHUD || Time.timeScale <= 0f || (!captured && Time.time >= burstNoticeUntil)) return;
             GUILayout.BeginArea(new Rect(12, Screen.height - 195, 660, 183), GUI.skin.box);
             GUILayout.Label("FIRE HOSE • 2 PLAYER  |  Depan: " + (FrontPlayer ? FrontPlayer.name : "kosong") +
                 "  |  Belakang: " + (RearPlayer ? RearPlayer.name : "kosong"));
@@ -755,7 +938,7 @@ namespace TA.AdaptiveAnimation
             GUI.color = pressure > 1f ? Color.red : pressure > .8f ? Color.yellow : Color.cyan;
             GUI.DrawTexture(bar, Texture2D.whiteTexture); GUI.color = saved;
             GUILayout.Label("P1: F ambil/lepas • WASD jalan • J/L putar kiri/kanan • G tahan tekanan • R/T panjang/pendek");
-            GUILayout.Label("P2: Right Ctrl ambil/lepas • Arrow jalan • P/] putar kiri/kanan • Enter tekanan • N/M panjang/pendek");
+            GUILayout.Label("P2: Right Ctrl ambil/lepas • Arrow jalan • ,/. atau P/] putar • Enter tahan tekanan • N/M panjang/pendek");
             GUILayout.Label(Time.time < burstNoticeUntil ? "TEKANAN BERLEBIH! Ambil kembali kedua pegangan." :
                 !HasTeam ? "Ambil nozzle depan dan pegangan belakang; air membutuhkan dua pemain." :
                 "Depan memimpin gerak dan arah. Belakang mengatur tekanan dan panjang selang (N/M tap/spam).");

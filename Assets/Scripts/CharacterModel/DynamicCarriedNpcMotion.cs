@@ -77,6 +77,7 @@ namespace TA.AdaptiveAnimation
         private Vector2 swayAngle;
         private Vector2 swayVelocity;
         private bool wasLifted;
+        private bool appliedSway;
         private float phase;
 
         private void Awake()
@@ -127,12 +128,15 @@ namespace TA.AdaptiveAnimation
         private void LateUpdate()
         {
             bool sideBySideActive = sideBySideGrip && sideBySideGrip.isActiveAndEnabled && sideBySideGrip.IsActivelySupported;
-            if (!liftable || !liftable.IsLifted)
+            // A single rescuer waiting for the partner must leave the fallen pose still.
+            bool demoPair = sideBySideGrip && sideBySideGrip.isActiveAndEnabled && sideBySideGrip.IsDemo;
+            if (!liftable || !liftable.IsLifted || (demoPair && !sideBySideActive))
             {
                 swayAngle = Vector2.Lerp(swayAngle, Vector2.zero, 1f - Mathf.Exp(-8f * Mathf.Min(Time.deltaTime, 0.033f)));
                 swayVelocity = Vector2.zero;
-                if (!sideBySideActive)
+                if (!sideBySideActive && (appliedSway || !demoPair))
                 {
+                    appliedSway = false;
                     spineSlot.RestoreIfUnchanged();
                     chestSlot.RestoreIfUnchanged();
                     headSlot.RestoreIfUnchanged();
@@ -140,6 +144,7 @@ namespace TA.AdaptiveAnimation
                 return;
             }
 
+            appliedSway = true;
             float dt = Mathf.Min(Mathf.Max(0.0001f, Time.deltaTime), 0.033f);
             Vector3 accel = Vector3.ClampMagnitude((smoothedVelocity - prevVelocity) / Mathf.Max(0.0001f, Time.fixedDeltaTime), 12f);
             Vector3 localAccel = transform.InverseTransformDirection(accel);

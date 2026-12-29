@@ -95,7 +95,7 @@ namespace TA.AdaptiveAnimation
                 if (!state.body) continue;
                 state.position = state.body.position;
                 state.rotation = state.body.rotation;
-                state.radius = state.overhead ? state.overhead.WallCheckRadius : 0f;
+                state.radius = state.overhead && state.overhead.isActiveAndEnabled ? state.overhead.WallCheckRadius : 0f;
                 // Read relative transforms each call: player child colliders may animate,
                 // and render interpolation need not equal the Rigidbody's physics pose.
                 var root = state.body.transform;
@@ -255,7 +255,8 @@ namespace TA.AdaptiveAnimation
                     rootPosition = Vector3.Lerp(states[pivot].position, positions[pivot], fraction) +
                         turn * (state.position - states[pivot].position);
                 }
-                if (state.overhead && state.overhead.CarriedMeshTouchesWall(rootPosition, rootRotation)) return true;
+                if (state.overhead && state.overhead.isActiveAndEnabled &&
+                    state.overhead.CarriedMeshTouchesWall(rootPosition, rootRotation)) return true;
                 foreach (var shape in state.shapes)
                 {
                     if (!Active(shape.collider)) continue;

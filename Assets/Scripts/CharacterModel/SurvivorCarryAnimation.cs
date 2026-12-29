@@ -11,8 +11,10 @@ namespace TA.AdaptiveAnimation
     {
         [SerializeField] private AnimationClip originalPickup, originalHold;
         [SerializeField] private AnimationClip pickupClip, holdClip, placeClip;
-        [Tooltip("Opt-in playback speed multiplier for CarrySurvivor pickup/place (1 = default Gameloop timing).")]
+        [Tooltip("Authored survivor timing for characters outside gameplay spawning.")]
         [SerializeField, Min(0.1f)] private float pickupSpeedMultiplier = 1f;
+        [SerializeField, Min(1f)] private float gameplayPickupSpeed = 2.6f;
+        [SerializeField, Min(1f)] private float gameplayPlaceSpeed = 3.5f;
         [Header("Tupai shoulder support, relative to CarryAnchor")]
         [SerializeField] private Vector3 shoulderOffset = new Vector3(.19f, .05f, .325f);
         [SerializeField] private Vector3 shoulderEuler = new Vector3(55f, 0f, 0f);
@@ -32,9 +34,13 @@ namespace TA.AdaptiveAnimation
         public bool UsesShoulderPose => isActiveAndEnabled && selected && !sideBySideSelected;
         public bool UsesSideBySidePose => isActiveAndEnabled && selected && sideBySideSelected;
         public AnimationClip SelectedPickup { get; private set; }
-        internal Vector3 LeftSupport => leftSupport;
-        internal Vector3 RightSupport => rightSupport;
-        internal float LiftDuration => liftDuration / Mathf.Max(0.1f, pickupSpeedMultiplier);
+        // The demo's running mask lets the head return towards centre. Lay Tupai
+        // diagonally across the outside shoulder, keeping one wrist under each support.
+        private bool OutsideShoulder => interaction && interaction.ResponsiveCarry;
+        internal Vector3 LeftSupport => OutsideShoulder ? new Vector3(-.072f, -.504f, -.008f) : leftSupport;
+        internal Vector3 RightSupport => OutsideShoulder ? new Vector3(-.203f, -.509f, -.213f) : rightSupport;
+        private float LiftSpeed => interaction && interaction.UseGameplayTiming ? gameplayPickupSpeed : pickupSpeedMultiplier;
+        internal float LiftDuration => liftDuration / Mathf.Max(0.1f, LiftSpeed);
 
         private void Awake()
         {
@@ -81,10 +87,11 @@ namespace TA.AdaptiveAnimation
         private void Update()
         {
             if (!animator || !interaction) return;
-            bool shouldBoost = selected && interaction.IsPickingUp && pickupSpeedMultiplier > 1.001f;
+            float speed = interaction.UseGameplayTiming && interaction.IsPlacingDown ? gameplayPlaceSpeed : LiftSpeed;
+            bool shouldBoost = selected && interaction.IsPickingUp && speed > 1.001f;
             if (shouldBoost)
             {
-                animator.speed = pickupSpeedMultiplier;
+                animator.speed = speed;
                 speedBoostApplied = true;
             }
             else if (speedBoostApplied)
@@ -111,8 +118,8 @@ namespace TA.AdaptiveAnimation
 
         internal void GetPose(out Vector3 offset, out Quaternion rotation)
         {
-            offset = shoulderOffset;
-            rotation = Quaternion.Euler(shoulderEuler);
+            offset = OutsideShoulder ? new Vector3(.187f, .291f, .32f) : shoulderOffset;
+            rotation = Quaternion.Euler(OutsideShoulder ? new Vector3(2f, -69f, -34f) : shoulderEuler);
         }
 
         private void OnDisable()

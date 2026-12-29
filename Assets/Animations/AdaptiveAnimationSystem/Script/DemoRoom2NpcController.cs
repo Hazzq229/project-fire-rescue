@@ -60,18 +60,18 @@ namespace TA.AdaptiveAnimation
             }
         }
 
+        private static Transform ResolvePlayer(Transform assigned, string playerName)
+        {
+            // The demo keeps inactive templates for editor tools. The spawner creates live players in Awake.
+            if (assigned && assigned.gameObject.activeInHierarchy) return assigned;
+            var player = GameObject.Find(playerName);
+            return player ? player.transform : null;
+        }
+
         private void ResolveReferences()
         {
-            if (!player1)
-            {
-                var p1 = GameObject.Find("Player1");
-                if (p1) player1 = p1.transform;
-            }
-            if (!player2)
-            {
-                var p2 = GameObject.Find("Player2");
-                if (p2) player2 = p2.transform;
-            }
+            player1 = ResolvePlayer(player1, "Player1");
+            player2 = ResolvePlayer(player2, "Player2");
             if (room2Survivors == null || room2Survivors.Length == 0)
             {
                 var list = new List<VictimAI>();

@@ -616,7 +616,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Credits
+  m_text: CREDITS
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cbd74ddb57815bc4195bebe0d115d36f, type: 2}
   m_sharedMaterial: {fileID: -2508697306714572585, guid: cbd74ddb57815bc4195bebe0d115d36f,
@@ -751,7 +751,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Back
+  m_text: BACK
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cbd74ddb57815bc4195bebe0d115d36f, type: 2}
   m_sharedMaterial: {fileID: -2508697306714572585, guid: cbd74ddb57815bc4195bebe0d115d36f,
@@ -968,7 +968,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -15, y: 0}
+  m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 265, y: 448.8841}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &451022714
@@ -1027,12 +1027,12 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 36
+  m_fontSize: 34
   m_fontSizeBase: 36
   m_fontWeight: 400
-  m_enableAutoSizing: 0
+  m_enableAutoSizing: 1
   m_fontSizeMin: 18
-  m_fontSizeMax: 72
+  m_fontSizeMax: 34
   m_fontStyle: 0
   m_HorizontalAlignment: 2
   m_VerticalAlignment: 512
@@ -1125,6 +1125,8 @@ MonoBehaviour:
   buttonText: {fileID: 1232684353}
   normalTextColor: {r: 1, g: 1, b: 1, a: 1}
   hoverTextColor: {r: 0.08627451, g: 0.29803923, b: 0.32156864, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
   hoverScaleMultiplier: 1.08
   pressedScaleMultiplier: 0.94
   scaleDuration: 0.12
@@ -1228,6 +1230,7 @@ GameObject:
   - component: {fileID: 471118891}
   - component: {fileID: 471118890}
   - component: {fileID: 471118892}
+  - component: {fileID: 471118893}
   m_Layer: 5
   m_Name: PreviousButton
   m_TagString: Untagged
@@ -1251,7 +1254,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 52.299927, y: -68}
+  m_AnchoredPosition: {x: 55, y: -46}
   m_SizeDelta: {x: 75.5, y: 103.5}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &471118890
@@ -1336,6 +1339,32 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &471118893
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 471118888}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 379f0c333020fd342a9da85b511751ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  backgroundImage: {fileID: 0}
+  buttonText: {fileID: 0}
+  normalTextColor: {r: 1, g: 1, b: 1, a: 1}
+  hoverTextColor: {r: 1, g: 1, b: 1, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
+  hoverScaleMultiplier: 1.08
+  pressedScaleMultiplier: 0.94
+  scaleDuration: 0.12
+  colorDuration: 0.12
+  audioSource: {fileID: 0}
+  hoverSound: {fileID: 0}
+  clickSound: {fileID: 0}
+  soundVolume: 1
 --- !u!1 &508868041
 GameObject:
   m_ObjectHideFlags: 0
@@ -1348,6 +1377,7 @@ GameObject:
   - component: {fileID: 508868044}
   - component: {fileID: 508868043}
   - component: {fileID: 508868045}
+  - component: {fileID: 508868046}
   m_Layer: 5
   m_Name: NextButton
   m_TagString: Untagged
@@ -1371,7 +1401,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0.5}
   m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -70, y: -68}
+  m_AnchoredPosition: {x: -55, y: -46}
   m_SizeDelta: {x: 75.5, y: 103.5}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &508868043
@@ -1456,6 +1486,32 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &508868046
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 508868041}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 379f0c333020fd342a9da85b511751ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  backgroundImage: {fileID: 0}
+  buttonText: {fileID: 0}
+  normalTextColor: {r: 1, g: 1, b: 1, a: 1}
+  hoverTextColor: {r: 1, g: 1, b: 1, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
+  hoverScaleMultiplier: 1.08
+  pressedScaleMultiplier: 0.94
+  scaleDuration: 0.12
+  colorDuration: 0.12
+  audioSource: {fileID: 0}
+  hoverSound: {fileID: 0}
+  clickSound: {fileID: 0}
+  soundVolume: 1
 --- !u!1 &685392213
 GameObject:
   m_ObjectHideFlags: 0
@@ -1490,7 +1546,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 13, y: 0}
+  m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 265, y: 448.8841}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &685392215
@@ -1549,12 +1605,12 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 36
+  m_fontSize: 34
   m_fontSizeBase: 36
   m_fontWeight: 400
-  m_enableAutoSizing: 0
+  m_enableAutoSizing: 1
   m_fontSizeMin: 18
-  m_fontSizeMax: 72
+  m_fontSizeMax: 34
   m_fontStyle: 0
   m_HorizontalAlignment: 2
   m_VerticalAlignment: 512
@@ -1603,6 +1659,7 @@ GameObject:
   - component: {fileID: 708695970}
   - component: {fileID: 708695969}
   - component: {fileID: 708695971}
+  - component: {fileID: 708695972}
   m_Layer: 5
   m_Name: PreviousButton
   m_TagString: Untagged
@@ -1626,7 +1683,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 83, y: -68}
+  m_AnchoredPosition: {x: 55, y: -46}
   m_SizeDelta: {x: 75.5, y: 103.5}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &708695969
@@ -1711,6 +1768,32 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &708695972
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 708695967}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 379f0c333020fd342a9da85b511751ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  backgroundImage: {fileID: 0}
+  buttonText: {fileID: 0}
+  normalTextColor: {r: 1, g: 1, b: 1, a: 1}
+  hoverTextColor: {r: 1, g: 1, b: 1, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
+  hoverScaleMultiplier: 1.08
+  pressedScaleMultiplier: 0.94
+  scaleDuration: 0.12
+  colorDuration: 0.12
+  audioSource: {fileID: 0}
+  hoverSound: {fileID: 0}
+  clickSound: {fileID: 0}
+  soundVolume: 1
 --- !u!1 &731356326
 GameObject:
   m_ObjectHideFlags: 0
@@ -1863,7 +1946,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 0}
-  m_AnchoredPosition: {x: 0, y: 80}
+  m_AnchoredPosition: {x: 0, y: 72}
   m_SizeDelta: {x: 200, y: 50}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &859081542
@@ -1998,7 +2081,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 0}
-  m_AnchoredPosition: {x: 0, y: 80}
+  m_AnchoredPosition: {x: 0, y: 72}
   m_SizeDelta: {x: 200, y: 50}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &922207627
@@ -2099,6 +2182,81 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!1 &1101887904
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1101887905}
+  - component: {fileID: 1101887907}
+  - component: {fileID: 1101887906}
+  m_Layer: 0
+  m_Name: P2ColorBadge
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &1101887905
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1101887904}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1632456070}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 1}
+  m_AnchorMax: {x: 0.5, y: 1}
+  m_AnchoredPosition: {x: 0, y: 17}
+  m_SizeDelta: {x: 115, y: 115}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &1101887906
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1101887904}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 21300000, guid: 2c0c86691c4151a4ca7e7c78f8311ce6, type: 3}
+  m_Type: 0
+  m_PreserveAspect: 1
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
+--- !u!222 &1101887907
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1101887904}
+  m_CullTransparentMesh: 1
 --- !u!1 &1138641360
 GameObject:
   m_ObjectHideFlags: 0
@@ -2238,6 +2396,8 @@ MonoBehaviour:
   buttonText: {fileID: 2083309569}
   normalTextColor: {r: 1, g: 1, b: 1, a: 1}
   hoverTextColor: {r: 0.08627451, g: 0.29803923, b: 0.32156864, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
   hoverScaleMultiplier: 1.08
   pressedScaleMultiplier: 0.94
   scaleDuration: 0.12
@@ -2348,6 +2508,7 @@ GameObject:
   - component: {fileID: 1198404748}
   - component: {fileID: 1198404747}
   - component: {fileID: 1198404749}
+  - component: {fileID: 1198404750}
   m_Layer: 5
   m_Name: NextButton
   m_TagString: Untagged
@@ -2371,7 +2532,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0.5}
   m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -39.299927, y: -68}
+  m_AnchoredPosition: {x: -55, y: -46}
   m_SizeDelta: {x: 75.5, y: 103.5}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1198404747
@@ -2456,6 +2617,32 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &1198404750
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1198404745}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 379f0c333020fd342a9da85b511751ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  backgroundImage: {fileID: 0}
+  buttonText: {fileID: 0}
+  normalTextColor: {r: 1, g: 1, b: 1, a: 1}
+  hoverTextColor: {r: 1, g: 1, b: 1, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
+  hoverScaleMultiplier: 1.08
+  pressedScaleMultiplier: 0.94
+  scaleDuration: 0.12
+  colorDuration: 0.12
+  audioSource: {fileID: 0}
+  hoverSound: {fileID: 0}
+  clickSound: {fileID: 0}
+  soundVolume: 1
 --- !u!1 &1232684351
 GameObject:
   m_ObjectHideFlags: 0
@@ -2590,6 +2777,81 @@ CanvasRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1232684351}
+  m_CullTransparentMesh: 1
+--- !u!1 &1271123788
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1271123789}
+  - component: {fileID: 1271123791}
+  - component: {fileID: 1271123790}
+  m_Layer: 0
+  m_Name: P1ColorBadge
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &1271123789
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1271123788}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1599556446}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 1}
+  m_AnchorMax: {x: 0.5, y: 1}
+  m_AnchoredPosition: {x: 0, y: 17}
+  m_SizeDelta: {x: 115, y: 115}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &1271123790
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1271123788}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 21300000, guid: 70ba88efab5df2b42a98b13f8fcf8202, type: 3}
+  m_Type: 0
+  m_PreserveAspect: 1
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
+--- !u!222 &1271123791
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1271123788}
   m_CullTransparentMesh: 1
 --- !u!224 &1285201599 stripped
 RectTransform:
@@ -2793,6 +3055,8 @@ MonoBehaviour:
   buttonText: {fileID: 248746743}
   normalTextColor: {r: 1, g: 1, b: 1, a: 1}
   hoverTextColor: {r: 0.08627451, g: 0.29803923, b: 0.32156864, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
   hoverScaleMultiplier: 1.08
   pressedScaleMultiplier: 0.94
   scaleDuration: 0.12
@@ -2995,6 +3259,8 @@ MonoBehaviour:
   buttonText: {fileID: 1598772079}
   normalTextColor: {r: 1, g: 1, b: 1, a: 1}
   hoverTextColor: {r: 0.08627451, g: 0.29803923, b: 0.32156864, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
   hoverScaleMultiplier: 1.08
   pressedScaleMultiplier: 0.94
   scaleDuration: 0.12
@@ -3116,7 +3382,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Tutorial
+  m_text: TUTORIAL
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cbd74ddb57815bc4195bebe0d115d36f, type: 2}
   m_sharedMaterial: {fileID: -2508697306714572585, guid: cbd74ddb57815bc4195bebe0d115d36f,
@@ -3247,12 +3513,13 @@ RectTransform:
   - {fileID: 1198404746}
   - {fileID: 859081541}
   - {fileID: 685392214}
+  - {fileID: 1271123789}
   m_Father: {fileID: 1764484675}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 542.5, y: -540}
-  m_SizeDelta: {x: 520.49, y: 667.8768}
+  m_AnchoredPosition: {x: 560, y: -540}
+  m_SizeDelta: {x: 478, y: 602}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1599556447
 MonoBehaviour:
@@ -3267,7 +3534,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 0}
+  m_Color: {r: 0.84, g: 0.16, b: 0.14, a: 0.96}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -3481,12 +3748,13 @@ RectTransform:
   - {fileID: 508868042}
   - {fileID: 922207626}
   - {fileID: 451022713}
+  - {fileID: 1101887905}
   m_Father: {fileID: 1764484675}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 1377.5, y: -540}
-  m_SizeDelta: {x: 520.49, y: 667.8768}
+  m_AnchoredPosition: {x: 1360, y: -540}
+  m_SizeDelta: {x: 478, y: 602}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1632456071
 MonoBehaviour:
@@ -3501,7 +3769,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 0}
+  m_Color: {r: 0.08, g: 0.42, b: 0.94, a: 0.96}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -3665,6 +3933,8 @@ MonoBehaviour:
   buttonText: {fileID: 217115649}
   normalTextColor: {r: 1, g: 1, b: 1, a: 1}
   hoverTextColor: {r: 0.08627451, g: 0.29803923, b: 0.32156864, a: 1}
+  focusOutlineColor: {r: 1, g: 0.92, b: 0.25, a: 1}
+  focusOutlineDistance: {x: 4, y: -4}
   hoverScaleMultiplier: 1.08
   pressedScaleMultiplier: 0.94
   scaleDuration: 0.12
@@ -4051,7 +4321,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Quit Game
+  m_text: QUIT GAME
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cbd74ddb57815bc4195bebe0d115d36f, type: 2}
   m_sharedMaterial: {fileID: -2508697306714572585, guid: cbd74ddb57815bc4195bebe0d115d36f,
@@ -4178,9 +4448,8 @@ MonoBehaviour:
   startGameButton: {fileID: 452937324}
   tutorialButton: {fileID: 1528528922}
   characterNames:
-  - Character 1
-  - Character 2
-  - Character 3
+  - Rubah
+  - Kucing
   requireTwoPlayersToStart: 1
   localCoopJoinManager: {fileID: 1571355838}
   gameplaySceneName: Gameloop_Demo

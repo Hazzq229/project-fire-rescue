@@ -11,6 +11,7 @@ public class Fire : MonoBehaviour
     [SerializeField, Range(0f, 1000f)] private float ignitionRate = 20f;
     [SerializeField, Range(0f, 1f)] private float currentIntensity = 1.0f;
     public float GetIntensity() => currentIntensity;
+    internal CombustObject SourceObject { private get; set; }
 
     private float[] startIntensities = new float[0];
     float nextRegenTime = 0;
@@ -29,6 +30,8 @@ public class Fire : MonoBehaviour
     private void OnDisable()
     {
         enabledFires.Remove(this);
+        // Clear the contact hazard immediately, even between two physics steps.
+        if (SourceObject) SourceObject.MarkExtinguished();
         if (intensityBar)
             intensityBar.gameObject.SetActive(false);
     }

@@ -12,6 +12,8 @@ namespace HPlayer
         [SerializeField, Min(0f)] private float blendDuration = 0.12f;
 
         private int carryLayerIndex = -1;
+        private ThirdPersonPlayerController mover;
+        private float carryStrideBlend;
         private bool initialized;
         private TA.AdaptiveAnimation.SurvivorCarryAnimation survivorAnimation;
         private int hoseLayerIndex = -1;
@@ -20,6 +22,7 @@ namespace HPlayer
         private void Awake()
         {
             survivorAnimation = GetComponent<TA.AdaptiveAnimation.SurvivorCarryAnimation>();
+            mover = GetComponent<ThirdPersonPlayerController>();
             if (!interactionController)
                 interactionController = GetComponent<InteractionController>();
         }
@@ -97,6 +100,15 @@ namespace HPlayer
                     Mathf.MoveTowards(animator.GetLayerWeight(hoseLayerIndex), targetHose, Time.deltaTime / blendDuration));
                 if (wantsHose) targetWeight = 0f;
             }
+            // For solo and paired carries, let the same running clip through the upper-body
+            // mask while moving. The downstream hand constraints still own the grip.
+            if (targetWeight > 0f && mover && mover.UsesCarryGait && !interactionController.IsPickingUp)
+            {
+                float moving = Mathf.SmoothStep(0f, 1f, mover.LocomotionVelocity.magnitude / .7f);
+                carryStrideBlend = Mathf.MoveTowards(carryStrideBlend, moving, Time.deltaTime / .18f);
+                targetWeight *= 1f - .36f * carryStrideBlend;
+            }
+            else carryStrideBlend = 0f;
             float weight = animator.GetLayerWeight(carryLayerIndex);
             float nextWeight = blendDuration <= 0f ? targetWeight :
                 Mathf.MoveTowards(weight, targetWeight, Time.deltaTime / blendDuration);

@@ -14,5 +14,6 @@ public class DemoRunningTests : ImportedRunningTests
 }
 public class DemoSurvivorTests : SurvivorFlowTests
 {
+    protected override bool SideBySideBadak => true;
     protected override string Scene => "Assets/Scenes/Gameloop_Demo.unity";
 }

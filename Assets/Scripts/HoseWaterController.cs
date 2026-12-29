@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HInteractions;
 using NaughtyAttributes;
 using UnityEngine;
@@ -22,6 +23,9 @@ namespace HGame.Objects
         [SerializeField] private int segmentCount = 15;
         [SerializeField] private float waterSpeed = 10f;
         [SerializeField] private float timeStep = 0.1f;
+        [SerializeField, Min(.05f)] private float sprayHitRadius = .28f;
+
+        private readonly HashSet<Fire> extinguishedThisStep = new HashSet<Fire>();
 
         [Header("Debug")]
         [SerializeField] private bool debugLogs = true;
@@ -147,6 +151,7 @@ namespace HGame.Objects
 
             Vector3 startPos = raycastOrigin.position;
             Vector3 currentVelocity = raycastOrigin.forward * waterSpeed * Mathf.Sqrt(flow);
+            extinguishedThisStep.Clear();
 
             for (int i = 0; i < segmentCount; i++)
             {
@@ -163,8 +168,15 @@ namespace HGame.Objects
                     Color.blue
                 );
 
-                RaycastHit[] hits = Physics.RaycastAll(startPos, (nextPos - startPos).normalized,
-                    Vector3.Distance(startPos, nextPos), ~0, QueryTriggerInteraction.Collide);
+                Vector3 segment = nextPos - startPos;
+                float distance = segment.magnitude;
+                if (distance <= .0001f)
+                {
+                    startPos = nextPos;
+                    continue;
+                }
+                RaycastHit[] hits = Physics.SphereCastAll(startPos, sprayHitRadius,
+                    segment / distance, distance, ~0, QueryTriggerInteraction.Collide);
                 System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
                 foreach (var hit in hits)
                 {
@@ -174,8 +186,10 @@ namespace HGame.Objects
                     var fire = hit.collider.GetComponentInParent<Fire>();
                     if (fire && fire.isActiveAndEnabled)
                     {
-                        fire.TryExtinguish(extinguishRate * flow * Time.fixedDeltaTime);
-                        return;
+                        // Adjacent arc segments can touch the same flame.
+                        if (extinguishedThisStep.Add(fire))
+                            fire.TryExtinguish(extinguishRate * flow * Time.fixedDeltaTime);
+                        continue;
                     }
                     // Triggers such as the unchanged FireSpawner volume do not block the stream.
                     if (!hit.collider.isTrigger) return;

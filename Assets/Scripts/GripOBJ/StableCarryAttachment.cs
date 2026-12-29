@@ -13,6 +13,7 @@ namespace HInteractions
     {
         [Tooltip("Posisi pusat objek relatif terhadap CarryAnchor. Mulai dari nol.")]
         [SerializeField] private Vector3 localCarryOffset = Vector3.zero;
+        private Vector3 modelCarryOffset;
         public void ConfigureOffset(Vector3 offset) => localCarryOffset = offset;
         private Quaternion configuredCarryRotation = Quaternion.identity;
         public void ConfigurePose(Vector3 offset, Quaternion rotation)
@@ -20,12 +21,20 @@ namespace HInteractions
             localCarryOffset = offset;
             configuredCarryRotation = rotation;
         }
+        internal void RebaseGrip(Vector3 previousGrip, Vector3 nextGrip, Quaternion pitch)
+        {
+            Quaternion rotation = configuredCarryRotation * pitch;
+            ConfigurePose(localCarryOffset + configuredCarryRotation * previousGrip - rotation * nextGrip, rotation);
+        }
         public bool DynamicOnRelease { get; set; }
         private Transform torsoBone, pelvisBone, headBone, headEnd;
 
         private void CacheAnatomy()
         {
             var slot = owner.GetComponent<CharacterModelSlot>();
+            // Resolve once per pickup so a different holder never inherits the previous fit.
+            var fit = GetComponentInChildren<ModelCarryOffset>();
+            modelCarryOffset = fit ? fit.ForModel(slot) : Vector3.zero;
             Transform root = slot && slot.generatedVisuals ? slot.generatedVisuals.transform : owner.transform;
             foreach (var bone in root.GetComponentsInChildren<Transform>())
             {
@@ -219,6 +228,11 @@ namespace HInteractions
         public void ConstrainMovement(ref Vector3 delta, ref Quaternion rotation)
         {
             if (!activeCarry || !ownerBody || owner.IsPlacingDown) return;
+            // The interpolated holder has returned to its physics pose, but the
+            // kinematic child can still report the last rendered pose. Sweep from
+            // the actual attachment before advancing either body.
+            if (body.position != transform.position) body.position = transform.position;
+            if (body.rotation != transform.rotation) body.rotation = transform.rotation;
             Quaternion turn = rotation * Quaternion.Inverse(ownerBody.rotation);
             Vector3 objectPosition = ownerBody.position + delta + turn * (body.position - ownerBody.position);
             float fraction = motionGuard.LimitFollowingPivot(new[] { objectPosition, ownerBody.position + delta },
@@ -229,9 +243,20 @@ namespace HInteractions
                 // a safe retreat/slide with the current orientation first.
                 float straight = motionGuard.Limit(new[] { body.position + delta, ownerBody.position + delta },
                     new[] { body.rotation, ownerBody.rotation });
-                if (straight > fraction + .001f)
+                Vector3 best = delta * straight;
+                if (straight < .25f && Mathf.Abs(delta.x) > .00001f && Mathf.Abs(delta.z) > .00001f)
                 {
-                    delta *= straight;
+                    // Slide along the clearer axis, sweeping both the holder and the load.
+                    foreach (var axis in new[] { Vector3.right * delta.x, Vector3.forward * delta.z })
+                    {
+                        float allowed = motionGuard.Limit(new[] { body.position + axis, ownerBody.position + axis },
+                            new[] { body.rotation, ownerBody.rotation });
+                        if ((axis * allowed).sqrMagnitude > best.sqrMagnitude) best = axis * allowed;
+                    }
+                }
+                if (best.sqrMagnitude > (delta * (fraction + .001f)).sqrMagnitude)
+                {
+                    delta = best;
                     rotation = ownerBody.rotation;
                     return;
                 }
@@ -276,7 +301,7 @@ namespace HInteractions
                 // The interaction's first holder owns the guarded placement pose.
                 return;
             }
-            transform.localPosition = localCarryOffset;
+            transform.localPosition = localCarryOffset + modelCarryOffset;
             transform.localRotation = carryRotation;
             if (survivorGrip) ApplySurvivorPose();
             if (TryGetComponent<BoxCollider>(out var box) && box.size.y * transform.lossyScale.y > 1f)

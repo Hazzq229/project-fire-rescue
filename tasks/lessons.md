@@ -1,5 +1,64 @@
 # Project Lessons & Self-Improvement Log
 
+### Player footstep VFX
+- Keep movement puffs low, translucent and warm off-white with a light tan fade. Check them over the player rings and floor at gameplay scale so they stay distinct from fire smoke.
+
+### Door interaction in Gameloop_Demo
+- Check the visible palm at Object_Contact on both entry and interior hinges. Sharing a clip is insufficient without grip anchors and the character reach layer. Keep the hands on a solo load and preserve the lamp, team and hose rules.
+
+### Carry survivor in Gameloop_Demo
+- Check the approach to both grip positions as well as the landing. The office bookcase can obstruct one rescuer even when the wall check passes. Verify the furnished room, both role assignments, and a corner with synchronized collider bounds.
+
+### Badak collapse near walls in AdaptiveAnimation_Demo
+- Check the whole collapse clip and both rescuer stances before locking a side-by-side survivor. Measure the settled head through repeated animation samples and while the first rescuer waits. Test actual pickup input from the room side and blocked selection through a wall.
+
+### Visible head motion in AdaptiveAnimation_Demo
+- Measure the visible head after the carry solve. A moving layer weight can still leave a fixed gaze. Verify left-to-right motion, helmet clearance, foot contact and settling together.
+
+### Player grounding in AdaptiveAnimation_Demo
+- Measure both live players before any test teleport. The spawner uses scene markers and locks Y, so verify capsule bottoms and baked soles against the demo floor during idle, movement and stopping.
+
+### Survivor locomotion in AdaptiveAnimation_Demo
+- For Badak support, check collar offset and wrist bend in both roles from oblique angles. Full-mask idle can already expose a torso or folded cuff before the walking blend starts.
+
+- Check the head silhouette, inward gaze and chest line from the reference camera in both roles. Shoulder yaw and contact metrics alone cannot confirm a matching pose. Keep the locomotion mask independent of pose corrections.
+
+- For side-by-side support, turn the visible torso toward the survivor before solving wrists. Check shoulder direction in both roles while keeping the planted feet and movement root independent.
+
+- For two-player Badak support, inspect jacket stretch at mid-stride and verify the original skin bindings after release. Wrist error alone misses waist trim pulled by leg weights.
+
+- A small wrist-to-target error can hide head clipping. Check the visible helmet and survivor mesh in the idle, walking and turning poses. Retest doorway clearance after widening a two-player stance.
+
+- Share the moving carry mask, turn response and foot contacts only after a survivor is supported. Keep the shoulder lift event separate from prop pickup and test both carrier roles before extending the demo to other scenes.
+
+### Demo interactions and hose diameter
+
+- Centre the working nozzle and water outlet in front of the operator. Mirror the hose approach and derive both wrist targets from the nozzle. Check the visible hands on both rigs, including when moving.
+
+- A dropped hose must stay discoverable independently of the last holder. Test leaving pickup range, returning beside the grip and handing it off to the other player.
+
+- A cooperative test passed while solo pickup after a drop still failed. Test real Grab presses from the first pickup, both stations and repeated drops without repositioning. Check loose grips outside the forward hand trigger.
+
+- Use gstack and Ponytail for this project. Preserve the authored 30 cm hose diameter from hydrant to hands and after release. Fit the hands to the hose. Align the final section with the rigid nozzle and water outlet. Exercise pickup again through Grab and open doors through the input map. Treat missing scene references as failures.
+
+### [2026-12-19] Hose fingers and nozzle alignment
+
+- Palm contact can still leave the digits open and the nozzle offset. Check the finger silhouettes, the grip-to-barrel joint and the spray outlet independently. Keep grip morphs local to the demo and restore the original hand meshes on release.
+
+### [2026-12-19] Two-handed hose grip in the demo
+
+- A single fingertip close to the hose hid the second hand floating at the chest. Validate each visible palm against its own part of the curve during idle and movement. Rotate the torso before the arm solve and keep the original bone lengths.
+
+### [2026-12-18] Adaptive demo hose refinement
+
+- The user reported a floating grip and angular bends when the operators chose opposite sides. Check the rendered tube against the visible palms and jackets, and check that the head tilts away from each player's own grip.
+- Keep the new pose and rounded hose exclusive to AdaptiveAnimation_Demo. Preserve the physical anchors, input, movement and other scenes.
+
+### [2026-12-18] Fire hose shoulder contact
+
+- The user wants the last pickup side retained independently for each operator, with unchanged movement.
+- Record the side before the grab animation can move the loose grip. Keep the original movement anchors separate from the visible mounts. Check the full hose radius against both visible jackets, including opposite-side pickups, and compare feet at the same locomotion frame.
+
 ### [2026-12-14] Standalone Modular Player Fire Hazard System (Force Drop, Gradual Recovery, Respawn Countdown)
 
 - **Scope & Constraints**: Implemented standalone modular scripts under `Assets/Scripts/PlayerHazard/` (`DisasterSquad.PlayerHazard`, no new `.asmdef`, 0 edits to existing gameplay scripts, attached to `Assets/Prefabs/Player.prefab` and inherited by `Assets/Prefabs/Player_Kucing.prefab`).
@@ -606,7 +665,9 @@
   - Gameloop_Demo spawns players dynamically via GameplayPlayerSpawner from Assets/Prefabs/Player.prefab. To migrate visual and control enhancements, apply the model replacement and calibrated controller parameters directly to Player.prefab so instantiated players inherit CharacterAppearance, Rubah_P1, CharacterModelAnimatorMirror, and CharacterHeadgearFit.
   - For the new dash mechanic on gamepad/joystick, bind an unused input (<Gamepad>/buttonSouth [A/Cross] and <Gamepad>/leftTrigger) while preserving existing bindings (uttonEast for Run/legacy, uttonWest for Grab/Door, uttonNorth for Throw, etc.).
   - Never alter camera hierarchies, Cinemachine cameras, or SplitScreenManager in Gameloop_Demo.
-  - In Gameloop_Demo, calibrate CooperativeFireHose with earSideOffset: 0.35, handHeight: 0.34, handForward: 0.18, earHandForward: 0.3, movementSpeed: 0.75, maximumUpwardAim: 30, and ensure Hose_RearGrip has a kinematic Rigidbody.
+  - In Gameloop_Demo, calibrate CooperativeFireHose with 
+earSideOffset: 0.35, handHeight: 0.34, handForward: 0.18, 
+earHandForward: 0.3, movementSpeed: 0.75, maximumUpwardAim: 30, and ensure Hose_RearGrip has a kinematic Rigidbody.
 ### [2026-11-11] Adaptive Demo Follow-Up Audit
 - **Context**: After the hose changes, review what remains in `AdaptiveAnimation_Demo` while leaving `Gameloop_Demo` unchanged. The 23 selected active-demo tests passed, but they do not cover every visual and gameplay condition.
 - **Findings (open)**: A heavy object carried solo moved at about 0.048 m/s while the walking state remained off. During a controlled cooperative turn, an operator moved with reported animation velocity at zero. Test both players' measured movement and gait at low carry speeds, during turns, and in backward and sideways travel.
@@ -787,3 +848,100 @@ This document records user feedback, architectural decisions, past corrections, 
 - Feedback: A cooperative prop popup appeared outside its configured proximity range.
 - Rule: Use the authored interaction radius for cooperative detection and draw the actual detection shape in Play Mode.
 
+
+### Door timing and usable interaction space
+
+- Feedback: The fast door motion was hard to see, and players had to line up too low to open it.
+- Rule: Measure input-to-contact and total animation time separately. Check the visible hand and door swing, then test approaches from both sides, at several heights and lateral offsets, including an obstructed return point. Keep the actual reach and withdrawal paths clear.
+
+### One interaction state for doors and lamps
+
+- Feedback: Both players should use ObjectInteraction_Fast for doors and lamps without duplicate push, pull or switch states.
+- Rule: Check both the base controller and demo overrides. Verify contact, release and approach clearance for both players after physics settles. Count distinct interaction clips by asset GUID and local file ID, separately from Animator states and locomotion clips.
+
+### Select project skills by task
+- Feedback: Apply the relevant skills proactively so the user does not have to repeat the request.
+- Rule: Follow the skill selection guidance in section 8 of `AGENTS.md`. Choose workflows by task and keep the scope of changes aligned with the request.
+
+### Thesis figures for hand contact
+- Feedback: Show the hand on the door handle from the side. A top-down shot hides the contact.
+- Rule: Pair a side view with a close-up from the same frame. Verify the active clip and visible hand contact separately from the switch or door state.
+
+### Lamp switch fingertip contact
+- Feedback: Both players must visibly touch the switch when the lamp changes state.
+- Rule: Target the switch face with a fingertip calibrated for each rig. Check the skinned fingers at the on and off events, and retest the door grip when sharing the arm solver.
+
+### Fox uniform during switch interaction
+- Feedback: The fox torso showed through the uniform below the raised arm when pressing the lamp switch.
+- Rule: Check the resting pose, reach, contact and recovery from multiple angles. Isolate differences in body and jacket skin weights before changing hand targets or moving the skeleton.
+
+### Bab II — arahan dosen tentang tinjauan pustaka
+
+- Masukan: Subbab 2.1 memerlukan uraian masalah dan tabel observasi atau analisis kesenjangan. Subbab 2.3 membandingkan penelitian atau produk terdahulu dan menjelaskan pembeda proyek.
+- Aturan: Gunakan tabel kesenjangan berbasis pustaka jika tidak ada observasi awal. Bedakan bukti, keterbatasan, dan pertanyaan yang masih terbuka. Periksa sumber primer, identitas sitasi lintas bab, serta pisahkan teori dari implementasi dan hasil uji.
+
+### Bab II — koreksi setelah draf Seminar Proposal Rev5
+
+- Gunakan sitasi IEEE dan jurnal lima tahun terakhir. Pilih jurnal, buku penelitian atau prosiding ilmiah yang terkait langsung. Pisahkan contoh gim dari sumber penelitian.
+- Beri pengantar sebelum 2.1. Gunakan nama konsep untuk judul teori 2.2, satu uraian beserta tabel penelitian di 2.3, matriks beserta interpretasinya di 2.4, dan referensi gim di 2.5. Bedakan fokus penelitian terdahulu dari target pengujian usulan.
+- Pertahankan 2.5 Game Utama sebagaimana Rev5. Tulis nama aspek langsung pada kepala matriks 2.4, tanpa kode A–F. Pertahankan rujukan lama yang relevan dan mutakhir. Sediakan PDF yang dapat dibaca untuk lebih dari 20 artikel jurnal, serta hitung prosiding secara terpisah.
+
+### Bab I — penyelarasan dengan tinjauan pustaka
+
+- Pertahankan tujuh paragraf latar belakang sesuai urutan fenomena, fakta, masalah, dampak, solusi terdahulu, solusi usulan, lalu pembeda yang mengarah ke judul. Cocokkan identitas dan nomor sitasi IEEE dengan Bab II serta selaraskan pertanyaan, tujuan, manfaat, batasan, dan sistematika.
+
+### Bab III — pembanding dan bukti Animator
+
+- Periksa lapisan, bobot, klip yang diganti per pemain, dan peristiwa kontak saat berjalan sebelum menyimpulkan suatu state belum tersedia. Bedakan fase interaksi pada naskah dari state Animator.
+- Pisahkan pose tetap yang disusun di Blender dari penonaktifan IK. Batasi kesimpulan pada fase yang benar-benar diuji. Nilai kontak kedua tangan, sinkronisasi dan mutu visual secara terpisah sebelum membandingkan jumlah klip.
+
+### Pembuktian animasi manual dan sinkronisasi
+
+- Simpan siklus pembanding dan pengujian di jalur khusus Editor. Pastikan adegan, prefab, dan Animator permainan tidak merujuk klip pembanding. Gunakan Action baru dan pustaka terpisah.
+- Kalibrasi jangkauan melalui pengaturan objek terlebih dahulu. Periksa kedua karakter dan permukaan kontak tanpa melonggarkan ambang. Bedakan kecocokan pada lintasan kalibrasi dari kesetaraan visual atau hasil pada variasi baru.
+
+### Pembanding animasi interaksi dan reusabilitas
+
+- Periksa kemiringan dada yang benar-benar dibaca pada model visual, termasuk perubahan antarberat dan pose awal. Periksa juga perbedaan titik pegangan. Klip pembanding harus memuat postur yang disengaja untuk setiap bobot serta peran yang diperiksa.
+- Uji identitas klip pada fase kontak dan pelepasan. Laporkan selisih inventaris bersama hasil pemindahan pose, batas jangkauan, dan kesetaraan mutu. Cakup kedua karakter, kedua sisi korban, kedua tugas selang, pintu dan sakelar tanpa menghubungkan pustaka pembanding ke pengendali permainan.
+- Untuk perbandingan berpasangan, gunakan sasaran objek dan waktu simulasi yang sama. Ukur kedua model visual secara serentak sebelum memulihkan pose. Bedakan waktu perintah, kontak dua tangan, dan pelepasan. Uji kedua pembagian peran.
+- Bedakan respons awal pada tekanan selang dari waktu melampaui variasi diam dan dari kontak bersama saat mengangkat korban. Uji pendekatan selang menyamping serta sejajar. Ukur penetrasi geometri selain jarak pergelangan ke sasaran.
+- Simpan Action pembanding ke berkas Blender aktif bila diminta. Periksa kembali slot, penggunaan NLA, rentang pratinjau, serta selisih kemiringan dada pada kedua rig setelah berkas dibuka ulang. Pustaka terpisah saja belum memenuhi kebutuhan tersebut.
+- Untuk variasi beban manual, buat satu Action mandiri per karakter dan tingkat beban dari frame 1. Hindari merangkainya menjadi satu pemutaran NLA. Periksa bahwa perpindahan Action di satu rig tetap menggerakkan kotak pasangannya dan tidak mengganti Action rig lain.
+- Untuk pembanding 10, 15, dan 20 kg, bedakan siluet benda per beban dan pertegas kemiringan tubuh ke belakang pada 20 kg. Periksa kemiringan dada terhadap pose awal, pijakan, kontak tangan, dan pergantian benda per Action setelah berkas dibuka ulang.
+
+### Badak di Gameloop_Demo
+
+- Gunakan pose Badak yang ditopang dari kedua sisi seperti di AdaptiveAnimation_Demo. Periksa instance aktif, ruang untuk kedua pemain, kontak tangan, dan status korban saat diangkat serta dilepas. Pertahankan IJUN untuk tahap terpisah sesuai arahan pengguna.
+
+### Fixed workstations in Gameloop_Demo
+
+- The central three workstation groups use five table instances. Keep the computer props independent and use the separate office desk when testing movable furniture.
+
+### Carry parity in Gameloop_Demo
+
+- Share the pickup, grip and steering paths for ordinary props. Keep the gameplay tile height and check both table models with their existing cargo. Preserve the survivor and hose input rules.
+
+### Demo cooperative carry
+
+- Check both visible wrists and the glove silhouette near the tabletop corners. Compare shared carry with the solo layer blend and planted feet, and test one-player steering as well as opposing input.
+
+- Check both approach lanes, spawn clearance and mesh alignment in the authored scene. Test independent inputs at the actual pickup positions as well as collision limits on an open test floor. Keep steering opt-in for the two props and preserve survivor and gameplay controls.
+
+### Demo solo carry
+
+- Measure the visible shoes against the demo floor during straight travel and turns. Check that the upper-body pose leaves some locomotion visible while preserving both grip targets. Keep the shared avatar mask and adaptive parameters intact.
+
+- Start locomotion at a successful prop attachment. Preserve weight ratios and placement timing, and test both keyboard schemes, turns and hand contact before changing cooperative controls.
+
+### Gameplay door follow-through
+
+- For AdaptiveAnimation_Demo, cancel the automatic return to the anchor when walking starts. Verify visual grip contact, motion during the swing and stationary re-closing from both sides.
+
+- Feedback: Players should walk as soon as the door starts swinging, with a subtle rebound at the stop.
+- Rule: Test movement from hand contact with input held, plus the stationary case. Keep the door reserved independently of locomotion and keep the leaf inside its collision arc.
+
+### Evaluasi interaksi animasi adaptif
+
+- Pemain memang menerima damage ketika membawa benda terbakar. Gunakan benda yang telah dipadamkan untuk menguji kestabilan pose membawa dan uji respons damage secara terpisah.
+- Untuk nozzle di AdaptiveAnimation_Demo, ukur pergelangan visual terhadap sasaran visual dan periksa kontak telapak serta jari pada gagang. Catat jarak ke target rig penggerak secara terpisah karena target itu memiliki offset pendekatan.

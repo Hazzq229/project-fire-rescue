@@ -137,6 +137,41 @@ public class GameOutcomeAuditTests
         yield return new ExitPlayMode();
     }
 
+    [UnityTest]
+    public IEnumerator StrictFireObjectiveBlocksVictoryButNeverBlocksDeath()
+    {
+        UnityEditor.SceneManagement.EditorSceneManager.NewScene(
+            UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+            UnityEditor.SceneManagement.NewSceneMode.Single);
+        yield return new EnterPlayMode();
+        var root = CreateRound(out var manager, out var victim, out var fire);
+        try
+        {
+            yield return null;
+            AssertRoundStarted(manager, victim, fire);
+            SetField(manager, "requireAllFiresExtinguishedToWin", true);
+            var hud = new GameObject("Simulation HUD", typeof(RectTransform), typeof(Canvas));
+            hud.transform.SetParent(root.transform);
+            var damage = new GameObject("Damage", typeof(RectTransform), RuntimeType("UnityEngine.UI.Slider"));
+            damage.transform.SetParent(hud.transform);
+            SetField(manager, "damageSlider", damage.GetComponent(RuntimeType("UnityEngine.UI.Slider")));
+            SetField(victim, "isSafe", true);
+            yield return null;
+            Assert.AreEqual("Playing", CurrentState(manager));
+            SetField(victim, "isSafe", false);
+            victim.GetType().GetMethod("DieFromFire", Flags).Invoke(victim, null);
+            yield return null;
+            Assert.AreEqual("GameOver", CurrentState(manager));
+            Assert.IsNull(GetField(manager, "endScreenPanel"));
+            Assert.AreEqual(1f, Time.timeScale, "A legacy HUD alone must not pause an animation simulation");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(root);
+        }
+        yield return new ExitPlayMode();
+    }
+
     [UnityTearDown]
     public IEnumerator ExitPlayModeAfterFailure()
     {

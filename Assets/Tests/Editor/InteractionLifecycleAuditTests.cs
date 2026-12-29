@@ -150,18 +150,31 @@ public class InteractionLifecycleAuditTests
             .Where(j => j.connectedBody && j.connectedBody.transform.IsChildOf(cable.transform)).ToArray();
         Assert.Greater(joints.Length, 3, "Exercise the actual free cable and its supported spans");
         float originalLength = (float)P(cable, "CableLength");
-        foreach (var joint in joints)
+        // The span between operators is fixed. Only the remaining joints reel in and out.
+        int fixedCount = (int)P(cable, "FixedFrontConnectors");
+        float fixedDistance = (float)P(cable, "FixedFrontDistance");
+        Assert.That(fixedCount, Is.InRange(1, joints.Length - 1));
+        void CheckSpans(float length)
         {
-            Assert.That(joint.minDistance, Is.EqualTo(originalLength / joints.Length).Within(.0001f));
-            Assert.That(joint.maxDistance, Is.EqualTo(originalLength / joints.Length).Within(.0001f));
+            float frontLength = fixedDistance / fixedCount;
+            float rearLength = (length - fixedDistance) / (joints.Length - fixedCount);
+            Assert.AreEqual(fixedCount, joints.Count(j => Mathf.Abs(j.maxDistance - frontLength) < .0001f));
+            foreach (var joint in joints)
+            {
+                Assert.That(joint.minDistance, Is.EqualTo(joint.maxDistance).Within(.0001f));
+                Assert.That(joint.maxDistance, Is.EqualTo(frontLength).Within(.0001f).Or.EqualTo(rearLength).Within(.0001f));
+            }
+            Assert.That(joints.Sum(j => j.maxDistance), Is.EqualTo(length).Within(.01f));
         }
+        CheckSpans(originalLength);
         Position(p1, new Vector3(front.transform.position.x, .68f, front.transform.position.z - .45f), Quaternion.identity);
         Call(a, "PickUpObject", C(front, "TA.AdaptiveAnimation.CooperativeHoseGrip"));
         Position(p2, (Vector3)Call(hose, "RearStance"), Quaternion.identity);
         Call(b, "PickUpObject", C(rear, "TA.AdaptiveAnimation.CooperativeHoseGrip"));
         Assert.IsTrue((bool)P(hose, "ReadyToSpray"));
         yield return Wait(.2f);
-        Assert.AreEqual(3, ((IEnumerable)F(hose, "supportedPoints")).Cast<object>().Count());
+        var supports = new[] { "capturedRearPointRb", "rearGuide", "frontGuide" };
+        foreach (string field in supports) Assert.IsTrue(((Rigidbody)F(hose, field)).isKinematic, field);
 
         // Change the selected reel budget while supported. Stopping immediately
         // keeps automatic FixedUpdate reeling from changing the expected total.
@@ -187,18 +200,13 @@ public class InteractionLifecycleAuditTests
         Assert.IsNull(P(b, "HeldObject"));
         Assert.IsNull(P(C(p1, "ThirdPersonPlayerController"), "CooperativeHose"));
         Assert.IsNull(P(C(p2, "ThirdPersonPlayerController"), "CooperativeHose"));
-        Assert.AreEqual(0, ((IEnumerable)F(hose, "supportedPoints")).Cast<object>().Count());
+        foreach (string field in supports) Assert.IsNull(F(hose, field), field);
         Assert.That((float)P(cable, "CableLength"), Is.EqualTo(selectedLength).Within(.0001f), "Release must retain the selected reel budget");
         foreach (var saved in bodies)
         {
             Assert.AreEqual(saved.kinematic, saved.body.isKinematic, release + ": " + saved.body.name + " kinematic state");
             Assert.AreEqual(saved.gravity, saved.body.useGravity, release + ": " + saved.body.name + " gravity state");
         }
-        foreach (var joint in joints)
-        {
-            Assert.That(joint.minDistance, Is.EqualTo(selectedLength / joints.Length).Within(.0001f), release + ": " + joint.name + " free minDistance");
-            Assert.That(joint.maxDistance, Is.EqualTo(selectedLength / joints.Length).Within(.0001f), release + ": " + joint.name + " free maxDistance");
-        }
-        Assert.That(joints.Sum(j => j.maxDistance), Is.EqualTo(selectedLength).Within(.01f));
+        CheckSpans(selectedLength);
     }
 }

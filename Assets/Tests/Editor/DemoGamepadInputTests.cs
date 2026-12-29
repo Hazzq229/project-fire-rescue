@@ -101,13 +101,18 @@ public class DemoGamepadInputTests
             RemoveVirtualDevice(pad);
     }
 
-    private static void SetGamepadLeftStick(object pad, Vector2 stick)
+    private static void SetGamepadState(object pad, Vector2 stick, string button = null)
     {
         var inputSystemType = T("UnityEngine.InputSystem.InputSystem");
         var stateType = T("UnityEngine.InputSystem.LowLevel.GamepadState");
 
         object state = Activator.CreateInstance(stateType);
         stateType.GetField("leftStick", Flags).SetValue(state, stick);
+        if (button != null)
+        {
+            var pressed = Enum.Parse(T("UnityEngine.InputSystem.LowLevel.GamepadButton"), button);
+            state = stateType.GetMethod("WithButton").Invoke(state, new[] { pressed, (object)true });
+        }
 
         var queueMethod = inputSystemType.GetMethods(Flags)
             .First(m => m.Name == "QueueStateEvent" && m.IsGenericMethodDefinition && m.GetParameters().Length == 3)
@@ -213,6 +218,47 @@ public class DemoGamepadInputTests
     }
 
     [UnityTest]
+    public IEnumerator MenuGamepadJoinDoesNotSubmitBackOrStart()
+    {
+        ResetSession();
+        EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity");
+        yield return new EnterPlayMode();
+        AllowBackgroundInputForTest();
+        var first = AddVirtualGamepad();
+        var second = AddVirtualGamepad();
+        yield return WaitFrames(6);
+        var menu = UnityEngine.Object.FindObjectOfType(T("MainMenuUIManager"));
+        menu.GetType().GetMethod("ShowCharacterSelect").Invoke(menu, null);
+        var start = (Component)menu.GetType().GetField("startGameButton", Flags).GetValue(menu);
+        var join = T("LocalCoopSession").GetMethod("IsJoined", Flags);
+        foreach (var pad in new[] { first, second })
+        {
+            SetGamepadState(pad, Vector2.zero, "South");
+            yield return WaitFrames(3);
+            SetGamepadState(pad, Vector2.zero);
+            yield return WaitFrames(3);
+            Assert.AreEqual("MainMenu", SceneManager.GetActiveScene().name);
+            Assert.IsTrue(start.gameObject.activeInHierarchy);
+            Assert.IsTrue((bool)join.Invoke(null, new object[] { 0 }));
+            Assert.AreEqual(pad == second, join.Invoke(null, new object[] { 1 }));
+        }
+        var system = T("UnityEngine.EventSystems.EventSystem").GetProperty("current").GetValue(null);
+        Assert.AreSame(start.gameObject, Prop(system, "currentSelectedGameObject"));
+        SetGamepadState(first, Vector2.right);
+        yield return WaitFrames(4);
+        SetGamepadState(first, Vector2.zero);
+        Assert.NotNull(Prop(system, "currentSelectedGameObject"));
+        Assert.AreNotSame(start.gameObject, Prop(system, "currentSelectedGameObject"));
+        SetGamepadState(second, Vector2.zero, "East");
+        yield return WaitFrames(4);
+        Assert.IsFalse(start.gameObject.activeInHierarchy);
+        Assert.IsFalse((bool)join.Invoke(null, new object[] { 0 }));
+        Assert.IsFalse((bool)join.Invoke(null, new object[] { 1 }));
+        var play = (Component)menu.GetType().GetField("playButton", Flags).GetValue(menu);
+        Assert.AreSame(play.gameObject, Prop(system, "currentSelectedGameObject"));
+    }
+
+    [UnityTest]
     public IEnumerator HotPlugDualGamepadsAndKeyboardFallbackWorkInDemo()
     {
         ResetSession();
@@ -240,7 +286,7 @@ public class DemoGamepadInputTests
         Assert.AreSame(pad1, GetFirstDevice(p1), "P1 should be paired specifically to pad1.");
         Assert.AreEqual("KeyboardArrows", GetScheme(p2), "P2 should remain on KeyboardArrows with 1 gamepad.");
 
-        SetGamepadLeftStick(pad1, new Vector2(1f, 0f));
+        SetGamepadState(pad1, new Vector2(1f, 0f));
         yield return WaitFrames(2);
         Vector2 p1Move = p1Probe.LastMove;
         Vector2 p2Move = p2Probe.LastMove;
@@ -254,8 +300,8 @@ public class DemoGamepadInputTests
         Assert.AreEqual("Gamepad", GetScheme(p2), "P2 should switch to Gamepad when second controller connects.");
         Assert.AreSame(pad2, GetFirstDevice(p2), "P2 should be paired specifically to pad2.");
 
-        SetGamepadLeftStick(pad1, new Vector2(1f, 0f));
-        SetGamepadLeftStick(pad2, new Vector2(0f, 1f));
+        SetGamepadState(pad1, new Vector2(1f, 0f));
+        SetGamepadState(pad2, new Vector2(0f, 1f));
         yield return WaitFrames(2);
         p1Move = p1Probe.LastMove;
         p2Move = p2Probe.LastMove;
@@ -300,8 +346,8 @@ public class DemoGamepadInputTests
         Assert.AreSame(pad1, GetFirstDevice(p1), "P1 must be paired to pad1.");
         Assert.AreSame(pad2, GetFirstDevice(p2), "P2 must be paired to pad2.");
 
-        SetGamepadLeftStick(pad1, new Vector2(-1f, 0f));
-        SetGamepadLeftStick(pad2, new Vector2(0f, -1f));
+        SetGamepadState(pad1, new Vector2(-1f, 0f));
+        SetGamepadState(pad2, new Vector2(0f, -1f));
         yield return WaitFrames(2);
 
         Vector2 p1Move = p1Probe.LastMove;

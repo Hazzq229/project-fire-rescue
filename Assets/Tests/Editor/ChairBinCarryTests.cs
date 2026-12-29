@@ -18,10 +18,21 @@ public class ChairBinCarryTests
     static void Keys(params string[] keys) => typeof(CooperativeHoseTests).GetMethod("KeyboardState", Flags).Invoke(null, new object[] { keys });
     static IEnumerator Wait(float seconds) { for(float until=Time.time+seconds; Time.time<until;) yield return null; }
 
+    static void PreparePickup(GameObject player, GameObject item, Rigidbody body, Vector3 size)
+    {
+        // Restore the same approach and resting pose for both players, including after a drop.
+        Position(GameObject.Find(player.name == "Player1" ? "Player2" : "Player1"), new Vector3(35, .35f, 28), Quaternion.identity);
+        Position(player, new Vector3(30, .35f, 28), Quaternion.identity);
+        if (!body.isKinematic) { body.velocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+        body.isKinematic = true;
+        // The imported child retains its authored upright/fallen orientation.
+        Position(item, new Vector3(30, size.y * .5f + .01f, 28.6f), Quaternion.identity);
+    }
+
     [UnityTest]
     public IEnumerator BothPlayersCarryChairAndBinVariantsWithSurfaceContacts()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        Helper("OpenInteractionScene");
         yield return new EnterPlayMode();
         Keys(); yield return Wait(.5f);
         var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -39,13 +50,13 @@ public class ChairBinCarryTests
             var liftable=item.GetComponent(T("HInteractions.Liftable"));
             var settings=item.GetComponentInChildren(T("TA.AdaptiveAnimation.ScenePropCarrySettings"));
             Assert.AreEqual("ManualSingle",P(settings,"GripKind").ToString());
-            var shape=item.GetComponent<BoxCollider>();Vector3 size=shape.size;float mass=item.GetComponent<Rigidbody>().mass;
-            Position(GameObject.Find(playerName=="Player1"?"Player2":"Player1"),new Vector3(35,.35f,28),Quaternion.identity);
-            Position(player,new Vector3(30,.35f,28),Quaternion.identity);
-            Position(item,new Vector3(30,size.y*.5f+.01f,28.6f),Quaternion.identity);
+            var shape=item.GetComponent<BoxCollider>();Vector3 size=shape.size;
+            var body = item.GetComponent<Rigidbody>();
+            float mass = body.mass;
+            PreparePickup(player, item, body, size);
             yield return Wait(.2f);
             Call(actor,"BeginPickup",liftable);yield return Wait(2f);
-            Assert.AreSame(liftable,P(actor,"HeldObject"));
+            Assert.AreSame(liftable, P(actor, "HeldObject"), item.name + " pickup by " + playerName);
             CheckContacts(player,item);
             Keys(playerName=="Player1"?"D":"RightArrow");yield return Wait(.45f);
             CheckContacts(player,item);
@@ -79,7 +90,8 @@ public class ChairBinCarryTests
 
     static IEnumerator VerifyBodyClearance(bool fallenChairsOnly)
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        // Keep random fire damage from forcing a drop during the movement sequence.
+        Helper("OpenInteractionScene");
         yield return new EnterPlayMode();
         Keys(); yield return Wait(.5f);
         var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -88,21 +100,29 @@ public class ChairBinCarryTests
         floor.transform.localScale = new Vector3(20, .2f, 20);
         var props = UnityEngine.Object.FindObjectsOfType(T("TA.AdaptiveAnimation.AdaptiveSceneProp"))
             .Cast<Component>().Select(c => c.gameObject).ToArray();
-        var variants = props.Where(o => o.name.StartsWith("Carry_Props_Chair_") || o.name.StartsWith("Carry_Props_Garbage"))
-            .GroupBy(o => o.GetComponentInChildren<MeshFilter>().sharedMesh.name + o.GetComponent<BoxCollider>().size.ToString("F2"))
-            .Select(g => g.First()).OrderBy(o => o.name).ToList();
-        Assert.AreEqual(8, variants.Count, "Include upright and scene-authored fallen chair/bin variants");
-        foreach (string prefix in new[] { "Carry_Props_Lamp", "Carry_Props_Poster", "Carry_Props_Plant_01" })
-        {
-            var representative = props.FirstOrDefault(o => o.name.StartsWith(prefix));
-            Assert.IsNotNull(representative, "Missing representative " + prefix);
-            variants.Add(representative);
-        }
+        System.Collections.Generic.List<GameObject> variants;
         if (fallenChairsOnly)
         {
             variants = props.Where(o => o.name.StartsWith("Carry_Props_Chair_") &&
                 Vector3.Dot(o.GetComponentInChildren<MeshFilter>().transform.forward, Vector3.up) < .95f).ToList();
             Assert.AreEqual(4, variants.Count, "Cover every authored fallen chair instance");
+        }
+        else
+        {
+            variants = props.Where(o => o.name.StartsWith("Carry_Props_Chair_") || o.name.StartsWith("Carry_Props_Garbage"))
+                .GroupBy(o => o.GetComponentInChildren<MeshFilter>().sharedMesh.name + o.GetComponent<BoxCollider>().size.ToString("F2"))
+                .Select(g => g.First()).OrderBy(o => o.name).ToList();
+            Assert.AreEqual(8, variants.Count, "Include upright and scene-authored fallen chair/bin variants");
+            // Posters are fixed in this level. Exercise a liftable panel with authored hand contacts.
+            var poster = GameObject.Find("Fixed_Props_Poster_07");
+            Assert.IsNotNull(poster);
+            Assert.IsNull(poster.GetComponent(T("HInteractions.Liftable")));
+            foreach (string name in new[] { "Carry_Props_Lamp", "Carry_Props_Sign_Female", "Carry_Props_Plant_01" })
+            {
+                var representative = props.FirstOrDefault(o => o.name == name);
+                Assert.IsNotNull(representative, "Missing representative " + name);
+                variants.Add(representative);
+            }
         }
         foreach (var item in variants)
         foreach (string playerName in new[] { "Player1", "Player2" })
@@ -117,12 +137,7 @@ public class ChairBinCarryTests
             var body = item.GetComponent<Rigidbody>();
             Vector3 size = shape.size;
             float mass = body.mass;
-            Position(GameObject.Find(playerName == "Player1" ? "Player2" : "Player1"), new Vector3(35, .35f, 28), Quaternion.identity);
-            Position(player, new Vector3(30, .35f, 28), Quaternion.identity);
-            if (!body.isKinematic) { body.velocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
-            body.isKinematic = true;
-            // The imported child retains its authored upright/fallen orientation.
-            Position(item, new Vector3(30, size.y * .5f + .01f, 28.6f), Quaternion.identity);
+            PreparePickup(player, item, body, size);
             yield return Wait(.2f);
             Call(actor, "BeginPickup", liftable); yield return Wait(2f);
             Assert.AreSame(liftable, P(actor, "HeldObject"));
@@ -287,7 +302,7 @@ public class ChairBinCarryTests
         return IsHeadPart(name) || IsTorsoPart(name) || lower.Contains("topi") || lower.Contains("hat") || lower.Contains("helmet");
     }
 
-    static MeshCollider CreateProbe(string name, Mesh mesh, bool convex, System.Collections.Generic.List<GameObject> probes)
+    internal static MeshCollider CreateProbe(string name, Mesh mesh, bool convex, System.Collections.Generic.List<GameObject> probes)
     {
         if (convex)
         {
@@ -326,7 +341,7 @@ public class ChairBinCarryTests
         return collider;
     }
 
-    static Mesh CopyWorldMesh(MeshFilter filter)
+    internal static Mesh CopyWorldMesh(MeshFilter filter)
     {
         // Editor-only inspection supports imported meshes without changing Read/Write settings.
         using (var data = UnityEditor.MeshUtility.AcquireReadOnlyMeshData(filter.sharedMesh))

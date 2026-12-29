@@ -27,7 +27,28 @@ public class GameloopCarryMotionTests
     }
     static IEnumerator Wait(float seconds) { for (float end = Time.time + seconds; Time.time < end;) yield return null; }
     static Component Actor(string name) => C(GameObject.Find(name), "HPlayer.InteractionController");
-    static Component Team() => C(GameObject.Find("Carry_Props_Table_01"), "TA.AdaptiveAnimation.CooperativeCarryObject");
+    static Component Team() => C(GameObject.Find(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Gameloop_Demo"
+        ? "Carry_Props_Table_05" : "Carry_Props_Table_01"), "TA.AdaptiveAnimation.CooperativeCarryObject");
+    internal static void OpenTableMotionScene()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        // Random ignition forces both players to release the load. Keep table tests independent of fire damage.
+        foreach (Behaviour spawner in UnityEngine.Object.FindObjectsOfType(T("FireSpawner"))) spawner.enabled = false;
+        foreach (Behaviour fire in UnityEngine.Object.FindObjectsOfType(T("Fire")))
+        {
+            fire.enabled = false;
+            UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(fire);
+        }
+    }
+    static IEnumerator WaitForTable()
+    {
+        Keys();
+        yield return Wait(.3f);
+        // AdaptiveSceneProps enables pickup only after the old child bodies have been destroyed.
+        var table = (Behaviour)Team();
+        for (float until = Time.time + 3f; !table.isActiveAndEnabled && Time.time < until;) yield return null;
+        Assert.IsTrue(table.isActiveAndEnabled);
+    }
     static void TeamSetup(bool pair)
     {
         var team = Team(); var table = team.gameObject;
@@ -54,18 +75,129 @@ public class GameloopCarryMotionTests
         go.transform.position = position; go.transform.localScale = size; Physics.SyncTransforms(); return go.GetComponent<BoxCollider>();
     }
     [UnityTest]
-    public IEnumerator CooperativeMovementRequiresAgreementAndUsesStationaryAnchors()
+    public IEnumerator DemoCrateAtStancesSharesLoadAndReleasesByHolder()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
         yield return new EnterPlayMode();
+        yield return Wait(.35f);
+        Wall(new Vector3(30f, .4f, 30f), new Vector3(12f, .2f, 12f));
+        var box = GameObject.Find("Coop_HeavyCrate");
+        var team = C(box, "TA.AdaptiveAnimation.CooperativeCarryObject");
+        var back = Actor("Player1");
+        var front = Actor("Player2");
+        Position(box, new Vector3(30f, .71f, 30f), Quaternion.identity);
         yield return Wait(.3f);
-        Wall(new Vector3(30f, -.1f, 30f), new Vector3(20f, .2f, 20f));
-        TeamSetup(true);
+        foreach (var actor in new[] { back, front })
+        {
+            string role = actor == back ? "Back" : "Front";
+            Vector3 stance = (Vector3)Call(team, "GetStance", Enum.Parse(T("TA.AdaptiveAnimation.CarryRole"), role), .68f);
+            Position(actor.gameObject, stance, actor == back ? Quaternion.identity : Quaternion.Euler(0, 180, 0));
+            yield return Wait(.25f);
+            Call(actor, "BeginInteraction");
+            Call(actor, "EndInteraction");
+            Assert.IsTrue((bool)P(actor, "IsPickingUp"), actor.name + " must start pickup from the assigned stance");
+            yield return Wait(2f);
+            Assert.AreSame(team, P(actor, "HeldObject"));
+            Assert.AreEqual(role, P(actor, "CurrentCarryRole").ToString());
+            Assert.AreEqual(actor == back ? 60f : 30f, P(team, "LoadPerPlayerKg"));
+        }
+        Assert.AreEqual("Carrying", P(team, "State").ToString());
+        Assert.That((float)P(team, "SpeedPenalty"), Is.EqualTo(.2f).Within(.0001f));
+        Contacts("Player1");
+        Contacts("Player2");
+        Call(back, "BeginPlaceDown");
+        Assert.IsNull(P(back, "HeldObject"));
+        Assert.AreSame(team, P(front, "HeldObject"));
+        Assert.AreEqual(60f, P(team, "LoadPerPlayerKg"));
+        yield return Wait(1f);
+        Call(front, "BeginPlaceDown");
         yield return Wait(2f);
-        Assert.AreEqual("Carrying", P(Team(), "State").ToString());
-        VerifySharedControls(Team());
+        Assert.IsNull(P(front, "HeldObject"));
+        Assert.AreEqual("Idle", P(team, "State").ToString());
     }
 
+    [UnityTest]
+    public IEnumerator TableRespondsToEitherLeaderAndTurnsWithDifferentInputs()
+    {
+        OpenTableMotionScene();
+        yield return new EnterPlayMode();
+        yield return WaitForTable();
+        Wall(new Vector3(30f, -.1f, 30f), new Vector3(20f, .2f, 20f));
+        TeamSetup(true);
+        Assert.AreSame(Team(), P(Actor("Player1"), "HeldObject"));
+        Assert.AreSame(Team(), P(Actor("Player2"), "HeldObject"));
+        yield return Wait(2f);
+        Assert.AreEqual("Carrying", P(Team(), "State").ToString());
+        var load = Team().GetComponent<Rigidbody>();
+        var players = new[] { GameObject.Find("Player1"), GameObject.Find("Player2") };
+        foreach (var keys in new[] { new[] { "D" }, new[] { "LeftArrow" },
+            new[] { "W", "RightArrow" }, new[] { "W", "DownArrow" } })
+        {
+            var start = load.position;
+            var yaw = load.rotation;
+            Keys(keys);
+            yield return Wait(.42f);
+            foreach (var player in players)
+            {
+                Contacts(player.name);
+                Assert.IsTrue((bool)P(C(player, "ThirdPersonPlayerController"), "CanPlantWalkingFeet"));
+                var anim = player.GetComponent<Animator>();
+                Assert.Less(anim.GetLayerWeight(anim.GetLayerIndex("Carry Layer")), .98f);
+                Assert.Greater(Mathf.Abs(load.transform.InverseTransformPoint(player.transform.position).z)
+                    - load.GetComponent<BoxCollider>().size.z * .5f, .20f);
+            }
+            Keys();
+            yield return Wait(.15f);
+            float travel = Vector3.Distance(start, load.position);
+            float turn = Quaternion.Angle(yaw, load.rotation);
+            Debug.Log($"GAME CARRY {string.Join("+", keys)} travel={travel:F3} yaw={turn:F2}");
+            if (keys.Length == 2 && keys[1] == "DownArrow") Assert.Less(travel, .035f);
+            else Assert.Greater(travel, .12f);
+            if (keys.Length == 2) Assert.Greater(turn, 2f);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator BothPlayersStartWalkingAtPropContact()
+    {
+        OpenTableMotionScene();
+        yield return new EnterPlayMode();
+        yield return WaitForTable();
+        var computer = GameObject.Find("Carry_Props_Computer_01");
+        var item = C(computer, "HInteractions.Liftable");
+        foreach (var name in new[] { "Player1", "Player2" })
+        {
+            var actor = Actor(name);
+            var player = actor.gameObject;
+            var mover = C(player, "ThirdPersonPlayerController");
+            Position(player, new Vector3(30, .35f, 28), Quaternion.identity);
+            Position(computer, new Vector3(30, .75f, 28.65f), Quaternion.identity);
+            yield return Wait(.3f);
+            Call(actor, "BeginPickup", item);
+            Keys(name == "Player1" ? "W" : "UpArrow");
+            for (float until = Time.time + 2f; P(actor, "HeldObject") == null && Time.time < until;) yield return null;
+            Assert.AreSame(item, P(actor, "HeldObject"));
+            var start = player.GetComponent<Rigidbody>().position;
+            yield return Wait(.12f);
+            Assert.Greater(Vector3.Distance(start, player.GetComponent<Rigidbody>().position), .02f);
+            yield return Wait(.6f);
+            var animator = player.GetComponent<Animator>();
+            float mask = animator.GetLayerWeight(animator.GetLayerIndex("Carry Layer"));
+            float speed = ((Vector3)P(mover, "LocomotionVelocity")).magnitude;
+            Debug.Log($"GAME CARRY {name} speed={speed:F3} mask={mask:F2}");
+            Assert.That(speed, Is.EqualTo((float)P(mover, "BaseMoveSpeed") * 1.18f *
+                (1f - (float)P(item, "SpeedPenalty"))).Within(.05f));
+            Assert.That(mask, Is.EqualTo(.64f).Within(.03f));
+            Assert.IsTrue((bool)P(mover, "CanPlantWalkingFeet"));
+            Contacts(name);
+            Keys();
+            Call(actor, "ReleaseHeldObject");
+            yield return Wait(.5f);
+            Position(player, new Vector3(35, .35f, 28), Quaternion.identity);
+        }
+    }
+
+    // Survivor support still requires agreement and a stationary pivot.
     internal static void VerifySharedControls(Component team)
     {
         var front = (Component)team.GetType().GetField("frontHolder", Flags).GetValue(team);
@@ -98,6 +230,14 @@ public class GameloopCarryMotionTests
                 "Matching directions must not steer because the players have different walk speeds");
             Assert.That(Vector3.ProjectOnPlane(frontBody.position - backBody.position, Vector3.up).magnitude,
                 Is.EqualTo(spacing).Within(.012f), "Straight carry keeps the formation's spacing");
+
+            var diagonal = (input + new Vector2(-input.y, input.x)).normalized;
+            var diagonalStart = load.position;
+            for (int step = 0; step < 25; step++) Advance(input, diagonal);
+            var travel = Vector3.ProjectOnPlane(load.position - diagonalStart, Vector3.up);
+            Assert.That(travel.magnitude, Is.InRange(expected * .65f, expected * .99f),
+                "A 45-degree difference should reduce the shared pace without stopping the formation");
+            Assert.Less(Vector2.Angle(new Vector2(travel.x, travel.z), input + diagonal), 2f);
 
             foreach (var pair in new[]
             {
@@ -172,7 +312,7 @@ public class GameloopCarryMotionTests
     [UnityTest]
     public IEnumerator EitherPlayerCanReleaseWhilePartnerKeepsSoloCarryAndRejoins()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
+        OpenTableMotionScene(); yield return new EnterPlayMode();
         yield return IndividualRelease();
     }
 
@@ -224,14 +364,14 @@ public class GameloopCarryMotionTests
     [UnityTest]
     public IEnumerator GameplayTableReturnsToSupportedSoloPoseAfterEitherPlayerReleases()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_IJUN.unity"); yield return new EnterPlayMode();
+        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo_IJUN.unity"); yield return new EnterPlayMode();
         yield return IndividualRelease();
     }
 
     [UnityTest]
     public IEnumerator LastTableHolderCanPlaceAfterPlayer1ReleasesInFurnishedRoom()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        OpenTableMotionScene();
         yield return new EnterPlayMode();
         yield return LastTableHolderPlaces("Player1");
     }
@@ -239,7 +379,7 @@ public class GameloopCarryMotionTests
     [UnityTest]
     public IEnumerator LastTableHolderCanPlaceAfterPlayer2ReleasesInFurnishedRoom()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        OpenTableMotionScene();
         yield return new EnterPlayMode();
         yield return LastTableHolderPlaces("Player2");
     }
@@ -247,9 +387,7 @@ public class GameloopCarryMotionTests
     static IEnumerator LastTableHolderPlaces(string releaseName)
     {
         Keys(); yield return Wait(.5f);
-        // This table has two desktop loads and enough space to reach the solo
-        // support pose; the neighboring table can stay blocked in a level pose.
-        var team = C(GameObject.Find("Carry_Props_Table_01 (4)"), "TA.AdaptiveAnimation.CooperativeCarryObject");
+        var team = Team();
         var table = team.GetComponent<Rigidbody>();
         var role = T("TA.AdaptiveAnimation.CarryRole");
         var leaving = Actor(releaseName);
@@ -278,24 +416,42 @@ public class GameloopCarryMotionTests
     }
 
     [UnityTest]
-    public IEnumerator FurnishedRoomTableCanBeCarriedWithNearbyLooseProps()
+    public IEnumerator MiddleWorkstationsStayFixedAndComputersRemainLiftable()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
-        yield return FurnishedTable("Carry_Props_Table_01");
+        OpenTableMotionScene();
+        yield return new EnterPlayMode();
+        yield return WaitForTable();
+        var groups = new System.Collections.Generic.List<float>();
+        for (int i = 0; i < 5; i++)
+        {
+            string name = "Props_Table_01" + (i == 0 ? "" : $" ({i})");
+            var root = GameObject.Find("Fixed_" + name);
+            Assert.NotNull(root, name);
+            Assert.IsNull(GameObject.Find("Carry_" + name));
+            Assert.IsTrue(root.GetComponent<Rigidbody>().isKinematic);
+            Assert.IsTrue(root.GetComponentsInChildren<Collider>().Any(c => c.enabled && !c.isTrigger));
+            Assert.IsEmpty(root.GetComponentsInChildren(T("HInteractions.Liftable"), true));
+            Assert.IsEmpty(root.GetComponentsInChildren(T("TA.AdaptiveAnimation.CooperativePropPrompt"), true));
+            Assert.IsFalse(root.GetComponentsInChildren(T("ProximityGlow"), true).Cast<Behaviour>().Any(g => g.enabled));
+            if (!groups.Any(z => Mathf.Abs(z - root.transform.position.z) < .1f)) groups.Add(root.transform.position.z);
+        }
+        Assert.AreEqual(3, groups.Count);
+        Assert.IsNotNull(C(GameObject.Find("Carry_Props_Computer_01"), "HInteractions.Liftable"));
+        Assert.IsNotNull(Team());
     }
 
     [UnityTest]
     public IEnumerator FurnishedOfficeDeskCanBeCarriedWithNearbyLooseProps()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
+        OpenTableMotionScene(); yield return new EnterPlayMode();
         yield return FurnishedTable("Carry_Props_Table_05");
     }
 
     [UnityTest]
     public IEnumerator StaggeredTablePickupRestoresSupportedLoadCollisions()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
-        yield return FurnishedTable("Carry_Props_Table_01", true);
+        OpenTableMotionScene(); yield return new EnterPlayMode();
+        yield return FurnishedTable("Carry_Props_Table_05", true);
     }
 
     static Rigidbody[] Loads(Component team) => ((System.Collections.IEnumerable)team.GetType().GetField("supportedLoads", Flags).GetValue(team)).Cast<Rigidbody>().ToArray();
@@ -422,8 +578,16 @@ public class GameloopCarryMotionTests
     [UnityTest]
     public IEnumerator HeavySoloAndTeamGaitMatchDisplacement()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
-        Keys(); yield return Wait(.3f); TeamSetup(false); yield return Wait(1f);
+        OpenTableMotionScene(); yield return new EnterPlayMode();
+        yield return WaitForTable();
+        Wall(new Vector3(30f, -.1f, 30f), new Vector3(20f, .2f, 20f));
+        // The yaw assertions below are relative to a world-aligned desk, not the split-screen camera.
+        foreach (var name in new[] { "Player1", "Player2" })
+        {
+            var mover = C(GameObject.Find(name), "ThirdPersonPlayerController");
+            mover.GetType().GetProperty("UseCameraRelativeMovement").SetValue(mover, false);
+        }
+        TeamSetup(false); yield return Wait(1f);
         var player = GameObject.Find("Player1"); var animator = player.GetComponent<Animator>();
         Keys("D"); yield return Wait(.5f); Vector3 before = player.GetComponent<Rigidbody>().position;
         yield return Wait(1f); float speed = Vector3.Distance(before, player.GetComponent<Rigidbody>().position);
@@ -440,20 +604,22 @@ public class GameloopCarryMotionTests
         Keys("D", "RightArrow"); yield return Wait(.6f);
         var visual = (GameObject)C(player, "TA.AdaptiveAnimation.CharacterModelSlot").GetType().GetField("generatedVisuals").GetValue(C(player, "TA.AdaptiveAnimation.CharacterModelSlot"));
         var mirror = visual.GetComponent(T("TA.AdaptiveAnimation.CharacterModelAnimatorMirror"));
-        Assert.Greater(Mathf.Abs((float)mirror.GetType().GetField("carryStrideYaw", Flags).GetValue(mirror)), 60f);
+        var stride = (float)mirror.GetType().GetField("carryStrideYaw", Flags).GetValue(mirror);
+        Debug.Log($"MOTION lateral stride={stride:F1} forward={player.transform.forward} velocity={P(C(player, "ThirdPersonPlayerController"), "LocomotionVelocity")}");
+        Assert.Greater(Mathf.Abs(stride), 60f);
         Keys(); yield return Wait(.4f);
         Vector3 anchorBefore = GameObject.Find("Player2").GetComponent<Rigidbody>().position;
         Keys("D"); yield return Wait(.6f); Keys();
-        Assert.Less(Vector3.Distance(anchorBefore, GameObject.Find("Player2").GetComponent<Rigidbody>().position), .03f);
-        Assert.IsFalse(GameObject.Find("Player2").GetComponent<Animator>().GetBool("isWalking"), "Stationary anchor must not walk");
+        Assert.Greater(Vector3.Distance(anchorBefore, GameObject.Find("Player2").GetComponent<Rigidbody>().position), .12f);
+        Assert.IsTrue(GameObject.Find("Player2").GetComponent<Animator>().GetBool("isWalking"), "A following player must step");
         yield return Wait(.4f);
         before = player.GetComponent<Rigidbody>().position;
         anchorBefore = GameObject.Find("Player2").GetComponent<Rigidbody>().position;
         Keys("D"); yield return Wait(.8f);
         float turnSpeed = Vector3.Distance(before, player.GetComponent<Rigidbody>().position) / .8f;
-        Debug.Log("MOTION anchored turn actual=" + turnSpeed + " rate=" + animator.GetFloat("LocomotionRate"));
+        Debug.Log("MOTION assisted turn actual=" + turnSpeed + " rate=" + animator.GetFloat("LocomotionRate"));
         Assert.Greater(turnSpeed, .2f);
-        Assert.Less(Vector3.Distance(anchorBefore, GameObject.Find("Player2").GetComponent<Rigidbody>().position), .03f);
+        Assert.Greater(Vector3.Distance(anchorBefore, GameObject.Find("Player2").GetComponent<Rigidbody>().position), .12f);
         Assert.IsTrue(animator.GetBool("isWalking"));
         Assert.That(Mathf.Abs(animator.GetFloat("LocomotionRate")), Is.EqualTo(turnSpeed).Within(.08f));
         Contacts("Player1"); Contacts("Player2");
@@ -462,9 +628,12 @@ public class GameloopCarryMotionTests
     [UnityTest]
     public IEnumerator SoloCarriedComputerStopsAtWallWithHandsAttached()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
+        OpenTableMotionScene(); yield return new EnterPlayMode();
         Keys(); yield return Wait(.3f);
         var player = GameObject.Find("Player1"); var item = GameObject.Find("Carry_Props_Computer_01");
+        // The wall is world-aligned. W must push into it, not along the camera's diagonal.
+        var mover = C(player, "ThirdPersonPlayerController");
+        mover.GetType().GetProperty("UseCameraRelativeMovement").SetValue(mover, false);
         Position(player, new Vector3(30, .35f, 28), Quaternion.identity);
         Position(GameObject.Find("Player2"), new Vector3(35, .35f, 28), Quaternion.identity);
         Position(item, new Vector3(30, .75f, 28.65f), Quaternion.identity);
@@ -479,6 +648,14 @@ public class GameloopCarryMotionTests
         Assert.Less(worst, .008f); Assert.Less(Penetration(player, wall), .008f);
         Assert.IsFalse(player.GetComponent<Animator>().GetBool("isWalking"), "Blocked object stops its holder's gait");
         Contacts("Player1");
+        float startX = player.transform.position.x;
+        Keys("D", "W");
+        for (float end = Time.time + .6f; Time.time < end;)
+        { yield return null; worst = Mathf.Max(worst, Penetration(item, wall)); }
+        Assert.Greater(player.transform.position.x - startX, .08f, "Diagonal input slides the holder and load along the wall");
+        Assert.Less(worst, .008f);
+        Assert.Less(Penetration(player, wall), .008f);
+        Contacts("Player1");
         CooperativeHoseTests.Capture("Temp/Gameloop-Solo-Wall.png", player.transform.position + Vector3.up * .4f);
         Keys("S"); Vector3 before = player.transform.position;
         for (float end = Time.time + .6f; Time.time < end;)
@@ -491,8 +668,17 @@ public class GameloopCarryMotionTests
     [UnityTest]
     public IEnumerator CooperativeTranslationRotationAndOrbitRespectWall()
     {
-        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity"); yield return new EnterPlayMode();
-        Keys(); yield return Wait(.3f); TeamSetup(true); yield return Wait(2f);
+        OpenTableMotionScene();
+        yield return new EnterPlayMode();
+        yield return WaitForTable();
+        Wall(new Vector3(30f, -.1f, 30f), new Vector3(20f, .2f, 20f));
+        TeamSetup(true); yield return Wait(2f);
+        Assert.AreEqual("Carrying", P(Team(), "State").ToString());
+        foreach (string name in new[] { "Player1", "Player2" })
+        {
+            var mover = C(GameObject.Find(name), "ThirdPersonPlayerController");
+            mover.GetType().GetProperty("UseCameraRelativeMovement").SetValue(mover, false);
+        }
         var table = Team().gameObject; var bounds = table.GetComponent<BoxCollider>().bounds;
         var wall = Wall(new Vector3(bounds.max.x + .22f, 1f, bounds.center.z), new Vector3(.04f, 3, 10));
         float worst = 0f; Keys("D", "RightArrow");
@@ -500,6 +686,13 @@ public class GameloopCarryMotionTests
         { yield return null; worst = Mathf.Max(worst, Penetration(table, wall)); }
         Keys(); yield return Wait(.3f);
         Quaternion before = table.GetComponent<Rigidbody>().rotation;
+        var slideStart = table.GetComponent<Rigidbody>().position;
+        Keys("D", "RightArrow", "W", "UpArrow");
+        for (float end = Time.time + .8f; Time.time < end;)
+        { yield return null; worst = Mathf.Max(worst, Penetration(table, wall)); }
+        Keys(); yield return Wait(.3f);
+        Assert.Greater(table.GetComponent<Rigidbody>().position.z - slideStart.z, .08f, "Glide along the wall");
+        Assert.Less(worst, .008f);
         Keys("D");
         for (float end = Time.time + 1f; Time.time < end;)
         { yield return null; worst = Mathf.Max(worst, Penetration(table, wall)); }

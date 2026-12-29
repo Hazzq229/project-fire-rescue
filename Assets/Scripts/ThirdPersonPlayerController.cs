@@ -58,7 +58,8 @@ public class ThirdPersonPlayerController : MonoBehaviour
     public float UnladenMoveSpeed => _moveSpeed * _unladenWalkSpeedMultiplier;
     public Vector2 WalkBodyLean { get; private set; }
     public float FreeWalkFloorOffset => _freeWalkFloorOffset;
-    public bool CanPlantWalkingFeet => _freeWalkFloorOffset > 0f && IsUnladen && !_movementLocked &&
+    internal bool UseColliderFloor => _interaction && _interaction.IsAdaptiveDemo;
+    public bool CanPlantWalkingFeet => _freeWalkFloorOffset > 0f && (IsUnladen || UsesCarryGait) && !_movementLocked &&
         !IsKnockedBack && _dashRemaining <= 0f;
     internal bool IsReversingFreeWalk => Vector3.Dot(transform.forward,
         GetCameraRelativeDirection(_inputVector)) < -.5f;
@@ -161,7 +162,8 @@ public class ThirdPersonPlayerController : MonoBehaviour
         if (!_animator) return;
         bool unladen = IsUnladen;
         bool quickWalk = unladen && !_movementLocked && !IsKnockedBack && _dashRemaining <= 0f;
-        float blend = 1f - Mathf.Exp(-deltaTime * (quickWalk ? _unladenWalkResponse : 1f) / _animationDamping);
+        float response = quickWalk ? _unladenWalkResponse : UsesCarryGait ? 2f : 1f;
+        float blend = 1f - Mathf.Exp(-deltaTime * response / _animationDamping);
         _animatedSpeed = Mathf.Lerp(_animatedSpeed, speed, blend);
         if (_hasQuickWalkBlend) _animator.SetBool(QuickWalkBlendId, quickWalk && _unladenWalkResponse > 1f);
         if (quickWalk && _unladenWalkLean > 0f)
@@ -169,6 +171,19 @@ public class ThirdPersonPlayerController : MonoBehaviour
             float lean = _unladenWalkLean * Mathf.Clamp01(speed / Mathf.Max(.01f, UnladenMoveSpeed));
             float bank = Mathf.Clamp(_walkTurnVelocity * _unladenTurnSmoothTime / 65f, -1f, 1f);
             WalkBodyLean = Vector2.Lerp(WalkBodyLean, new Vector2(lean, -_unladenWalkLean * bank), blend);
+        }
+        else if (TeamCarryGait && !_movementLocked && !IsKnockedBack)
+        {
+            // Lean into the actual step in each holder's frame, including side-by-side support.
+            float side = Vector3.Dot(LocomotionVelocity, transform.right) / Mathf.Max(.01f, BaseMoveSpeed);
+            WalkBodyLean = Vector2.Lerp(WalkBodyLean, new Vector2(0f, -3f * side), blend);
+        }
+        else if (SoloCarryGait && !_movementLocked && !IsKnockedBack)
+        {
+            // A small lateral bank follows the turn. The adaptive layer owns the load pitch.
+            float bank = Mathf.Clamp(_walkTurnVelocity / 460f, -1f, 1f);
+            float travel = Mathf.Clamp01(speed / Mathf.Max(.01f, DesiredMoveSpeed()));
+            WalkBodyLean = Vector2.Lerp(WalkBodyLean, new Vector2(0f, -3f * bank * travel), blend);
         }
         else WalkBodyLean = Vector2.zero;
         bool wasWalking = _animator.GetBool(WalkingId);
@@ -188,6 +203,15 @@ public class ThirdPersonPlayerController : MonoBehaviour
             _animator.SetFloat(RateId, direction * Mathf.Clamp(_animatedSpeed / _walkAnimationReferenceSpeed, 0f, maximumRate));
         }
     }
+
+    // Keep the authored weight curve and the normal unladen gait independent.
+    private bool SoloCarryGait => _interaction && !_interaction.IsPlacingDown &&
+        (_interaction.CarryingResponsiveProp || (_interaction.CarryingDemoSurvivor && !_interaction.IsPickingUp));
+    internal bool TeamCarryGait => CooperativeCarry && CooperativeCarry.SteeringTogether &&
+        _interaction && !_interaction.IsPlacingDown;
+    internal bool UsesCarryGait => SoloCarryGait || TeamCarryGait;
+    private float DesiredMoveSpeed() =>
+        (IsUnladen ? UnladenMoveSpeed : SoloCarryGait ? _moveSpeed * 1.18f : _moveSpeed) * _speedModifier;
 
     private bool IsUnladen => !CooperativeCarry && !CooperativeHose &&
         (!_interaction || (!_interaction.HeldObject && !_interaction.IsPickingUp &&
@@ -224,7 +248,7 @@ public class ThirdPersonPlayerController : MonoBehaviour
         // existing descent so a Y-locked player never stays floating afterward.
         if ((!unladen && !CanStepWithLoad) || _movementLocked || IsKnockedBack || _dashRemaining > 0f)
             _stepTraversal.Move(Vector3.zero);
-        bool steerWalk = unladen && !_lookTarget && !_movementLocked && !IsKnockedBack &&
+        bool steerWalk = (unladen || SoloCarryGait) && !_lookTarget && !_movementLocked && !IsKnockedBack &&
             _dashRemaining <= 0f && _unladenTurnSmoothTime > 0f;
         if (!steerWalk) _walkTurnVelocity = 0f;
         // One coordinator moves both players; individual controllers must not fight it.
@@ -260,17 +284,24 @@ public class ThirdPersonPlayerController : MonoBehaviour
             if (moving)
             {
                 float desiredYaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+                // Give a planted foot time to pivot on a reversal. Keep normal corners responsive.
+                float pivot = Mathf.InverseLerp(45f, 100f, Mathf.Abs(Mathf.DeltaAngle(_rb.rotation.eulerAngles.y, desiredYaw)));
                 float yaw = Mathf.SmoothDampAngle(_rb.rotation.eulerAngles.y, desiredYaw, ref _walkTurnVelocity,
-                    _unladenTurnSmoothTime, Mathf.Infinity, Time.fixedDeltaTime);
+                    SoloCarryGait ? Mathf.Lerp(.075f, .115f, pivot) :
+                        Mathf.Lerp(_unladenTurnSmoothTime, Mathf.Max(.13f, _unladenTurnSmoothTime), pivot),
+                    Mathf.Infinity, Time.fixedDeltaTime);
                 walkRotation = Quaternion.Euler(0f, yaw, 0f);
-                Vector3 heading = walkRotation * Vector3.forward;
-                // Follow the turn and hold back the stride until the feet face into the new input.
-                direction = heading * Mathf.Max(0f, Vector3.Dot(direction, heading));
+                // Blend on the ground plane, including an exact reversal, without losing stick magnitude.
+                float alignment = Mathf.Clamp01(Mathf.Cos((desiredYaw - yaw) * Mathf.Deg2Rad));
+                float travelYaw = Mathf.LerpAngle(desiredYaw, yaw, Mathf.Lerp(.55f, 1f, pivot));
+                direction = Quaternion.Euler(0f, travelYaw, 0f) * Vector3.forward *
+                            (direction.magnitude * Mathf.Lerp(Mathf.Lerp(.32f, .06f, pivot), 1f, alignment));
             }
             else _walkTurnVelocity = 0f;
         }
-        float response = unladen ? _unladenWalkResponse : 1f;
-        Vector3 targetVelocity = direction * ((unladen ? UnladenMoveSpeed : _moveSpeed) * _speedModifier);
+        float response = unladen ? _unladenWalkResponse :
+            Mathf.Lerp(1f, _unladenWalkResponse, Mathf.Clamp01((_speedModifier - .45f) * 1.8f));
+        Vector3 targetVelocity = direction * DesiredMoveSpeed();
         Vector3 horizontal = new Vector3(current.x, 0f, current.z);
         Vector3 velocity = Vector3.MoveTowards(horizontal, targetVelocity,
             (targetVelocity.sqrMagnitude > horizontal.sqrMagnitude ? _acceleration : _deceleration) * response * Time.fixedDeltaTime);
@@ -305,7 +336,24 @@ public class ThirdPersonPlayerController : MonoBehaviour
             if (CanStepWithLoad)
                 _stepTraversal.Move(velocity, attachment.LimitStepHeight);
             Vector3 delta = velocity * Time.fixedDeltaTime;
+            Quaternion intended = rotation;
             attachment.ConstrainMovement(ref delta, ref rotation);
+            if (SoloCarryGait && Quaternion.Angle(intended, rotation) > .1f)
+            {
+                // When the prop cannot swing past a wall, step away before resuming the turn.
+                Vector3 away = GetCameraRelativeDirection(_inputVector);
+                if (Vector3.Dot(away, _rb.rotation * Vector3.forward) < 0f)
+                {
+                    Vector3 retreat = away * (DesiredMoveSpeed() * Time.fixedDeltaTime);
+                    Quaternion facing = _rb.rotation;
+                    attachment.ConstrainMovement(ref retreat, ref facing);
+                    if (Vector3.Dot(away, retreat) > Vector3.Dot(away, delta))
+                    {
+                        delta = retreat;
+                        rotation = facing;
+                    }
+                }
+            }
             velocity = delta / Time.fixedDeltaTime;
         }
         else if (IsUnladen) _stepTraversal.Move(velocity);

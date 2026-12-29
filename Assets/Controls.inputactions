@@ -39,7 +39,7 @@
                                          "id":  "852140f2-7766-474d-8707-702459ba45f3",
                                          "expectedControlType":  "",
                                          "processors":  "",
-                                         "interactions":  "Hold",
+                                         "interactions":  "",
                                          "initialStateCheck":  false
                                      },
                                      {
@@ -299,7 +299,7 @@
                                       {
                                           "name":  "up",
                                           "id":  "df0feed7-8590-4e55-918c-2d13d68d7252",
-                                          "path":  "\u003cKeyboard\u003e/minus",
+                                          "path":  "\u003cKeyboard\u003e/semicolon",
                                           "interactions":  "",
                                           "processors":  "",
                                           "groups":  ";KeyboardArrows",
@@ -310,7 +310,7 @@
                                       {
                                           "name":  "down",
                                           "id":  "5da64284-3999-4dec-9414-5105fb6a5849",
-                                          "path":  "\u003cKeyboard\u003e/leftBracket",
+                                          "path":  "\u003cKeyboard\u003e/quote",
                                           "interactions":  "",
                                           "processors":  "",
                                           "groups":  ";KeyboardArrows",
@@ -321,7 +321,7 @@
                                       {
                                           "name":  "left",
                                           "id":  "c0316a9d-a3b9-450b-a47d-caa018e00f7b",
-                                          "path":  "\u003cKeyboard\u003e/p",
+                                          "path":  "\u003cKeyboard\u003e/comma",
                                           "interactions":  "",
                                           "processors":  "",
                                           "groups":  ";KeyboardArrows",
@@ -332,6 +332,61 @@
                                       {
                                           "name":  "right",
                                           "id":  "e5a36a10-14a0-412f-a930-5252ab84c407",
+                                          "path":  "\u003cKeyboard\u003e/period",
+                                          "interactions":  "",
+                                          "processors":  "",
+                                          "groups":  ";KeyboardArrows",
+                                          "action":  "HoseAim",
+                                          "isComposite":  false,
+                                          "isPartOfComposite":  true
+                                      },
+                                      {
+                                          "name":  "2D Vector",
+                                          "id":  "8270a49a-a517-480e-b674-b539616dd0f1",
+                                          "path":  "2DVector",
+                                          "interactions":  "",
+                                          "processors":  "",
+                                          "groups":  "",
+                                          "action":  "HoseAim",
+                                          "isComposite":  true,
+                                          "isPartOfComposite":  false
+                                      },
+                                      {
+                                          "name":  "up",
+                                          "id":  "b266105f-8f83-4e36-8ada-20ac2bf036e3",
+                                          "path":  "\u003cKeyboard\u003e/minus",
+                                          "interactions":  "",
+                                          "processors":  "",
+                                          "groups":  ";KeyboardArrows",
+                                          "action":  "HoseAim",
+                                          "isComposite":  false,
+                                          "isPartOfComposite":  true
+                                      },
+                                      {
+                                          "name":  "down",
+                                          "id":  "8a4dd826-1f09-4a35-b904-f49690dd1210",
+                                          "path":  "\u003cKeyboard\u003e/leftBracket",
+                                          "interactions":  "",
+                                          "processors":  "",
+                                          "groups":  ";KeyboardArrows",
+                                          "action":  "HoseAim",
+                                          "isComposite":  false,
+                                          "isPartOfComposite":  true
+                                      },
+                                      {
+                                          "name":  "left",
+                                          "id":  "0dab6416-220c-4a88-928b-4ab2ac7906cd",
+                                          "path":  "\u003cKeyboard\u003e/p",
+                                          "interactions":  "",
+                                          "processors":  "",
+                                          "groups":  ";KeyboardArrows",
+                                          "action":  "HoseAim",
+                                          "isComposite":  false,
+                                          "isPartOfComposite":  true
+                                      },
+                                      {
+                                          "name":  "right",
+                                          "id":  "b6c7ddde-5ad7-44e0-aa9d-b8574d3bb605",
                                           "path":  "\u003cKeyboard\u003e/rightBracket",
                                           "interactions":  "",
                                           "processors":  "",
@@ -370,17 +425,6 @@
                                           "processors":  "",
                                           "groups":  ";KeyboardArrows",
                                           "action":  "Grab",
-                                          "isComposite":  false,
-                                          "isPartOfComposite":  false
-                                      },
-                                      {
-                                          "name":  "",
-                                          "id":  "e15ca19d-e649-4852-97d5-7fe8ccc44e94",
-                                          "path":  "\u003cGamepad\u003e/buttonEast",
-                                          "interactions":  "",
-                                          "processors":  "",
-                                          "groups":  "Gamepad",
-                                          "action":  "Run",
                                           "isComposite":  false,
                                           "isPartOfComposite":  false
                                       },
@@ -475,7 +519,7 @@
                                       {
                                           "name":  "",
                                           "id":  "b3f66d0b-7751-423f-908b-a11c5bd95930",
-                                          "path":  "\u003cGamepad\u003e/buttonWest",
+                                          "path":  "\u003cGamepad\u003e/buttonEast",
                                           "interactions":  "",
                                           "processors":  "",
                                           "groups":  "Gamepad",

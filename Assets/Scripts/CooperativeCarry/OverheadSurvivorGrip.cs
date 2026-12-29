@@ -193,10 +193,15 @@ namespace TA.AdaptiveAnimation
             }
         }
 
-        private bool FallFits(Vector3 position, Quaternion rotation)
+        private bool FallFits(Vector3 position, Quaternion rotation) =>
+            FallFits(body, position, rotation, ref nearbySolids);
+
+        // Both carry styles use the same Badak collapse clip.
+        internal static bool FallFits(Rigidbody body, Vector3 position, Quaternion rotation,
+            ref Collider[] nearbySolids)
         {
             foreach (var volume in FallVolumes)
-                if (TouchesWall(position, rotation, volume)) return false;
+                if (TouchesWall(body, position, rotation, volume, ref nearbySolids)) return false;
             return true;
         }
 
@@ -236,9 +241,13 @@ namespace TA.AdaptiveAnimation
             return TouchesWall(rootPosition, rootRotation, volume);
         }
 
-        private bool TouchesWall(Vector3 rootPosition, Quaternion rootRotation, Bounds volume)
+        private bool TouchesWall(Vector3 rootPosition, Quaternion rootRotation, Bounds volume) =>
+            TouchesWall(body, rootPosition, rootRotation, volume, ref nearbySolids);
+
+        internal static bool TouchesWall(Rigidbody body, Vector3 rootPosition, Quaternion rootRotation,
+            Bounds volume, ref Collider[] nearbySolids)
         {
-            Vector3 scale = transform.lossyScale;
+            Vector3 scale = body.transform.lossyScale;
             Vector3 center = rootPosition + rootRotation * Vector3.Scale(volume.center, scale);
             Vector3 half = Vector3.Scale(volume.extents, scale);
             int count;

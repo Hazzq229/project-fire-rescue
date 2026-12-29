@@ -12,8 +12,6 @@ namespace HGame.Objects
         public abstract bool Available { get; }
         public virtual int InteractionPointCount => 1;
         public abstract Transform GetInteractionPoint(int index);
-        // Null uses the legacy door push/pull mapping stored on the player.
-        public virtual string AnimationFor(bool nextState, int pointIndex) => null;
         public abstract bool TryReserve(MonoBehaviour requester, bool nextState);
         public abstract bool PerformReservedAction(MonoBehaviour requester);
         public abstract void Release(MonoBehaviour requester);

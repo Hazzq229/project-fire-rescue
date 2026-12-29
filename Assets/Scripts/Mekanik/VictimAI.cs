@@ -102,6 +102,7 @@ public class VictimAI : MonoBehaviour
     private TA.AdaptiveAnimation.SideBySideSurvivorGrip sideBySideGrip;
     private bool HasTwoPlayerCarryGrip => (overheadGrip && overheadGrip.isActiveAndEnabled) ||
         (sideBySideGrip && sideBySideGrip.isActiveAndEnabled);
+    private bool DemoSupport => sideBySideGrip && sideBySideGrip.isActiveAndEnabled && sideBySideGrip.IsDemo;
     private bool carriedOverhead;
     private bool UsesLyingCarryPose => carriedOverhead ||
         (cradleGrip && cradleGrip.isActiveAndEnabled && liftable.IsLifted);
@@ -112,7 +113,6 @@ public class VictimAI : MonoBehaviour
     private float nextBindAttempt;
     private float currentHealth;
     private float downedExposure;
-    private float lastReleaseTime = float.NegativeInfinity;
     private float calmUntil;
     private int pose;
     private int fleeHeadingOffset;
@@ -142,7 +142,7 @@ public class VictimAI : MonoBehaviour
             {
                 if (bone.name == "spine") pickupPelvis = bone;
                 if (bone.name == "spine.006_end" || (!pickupHead && bone.name == "spine.006")) pickupHead = bone;
-                if (!overheadGrip) continue;
+                if (!overheadGrip && !DemoSupport) continue;
                 switch (bone.name)
                 {
                     case "foot.L": leftFoot = bone; break;
@@ -169,7 +169,7 @@ public class VictimAI : MonoBehaviour
         if (!animator || animator.IsInTransition(0)) return;
         var animatedState = animator.GetCurrentAnimatorStateInfo(0);
         if ((currentState == VictimState.Downed || currentState == VictimState.Dead || UsesLyingCarryPose) &&
-            animatedState.fullPathHash == Collapse &&
+            pose == Collapse && animatedState.fullPathHash == Collapse &&
             animatedState.normalizedTime >= 1f)
             animator.speed = 0f;
         else if (currentState == VictimState.Recovering &&
@@ -188,7 +188,19 @@ public class VictimAI : MonoBehaviour
             carriedOverhead = overheadGrip && liftable is TA.AdaptiveAnimation.CooperativeCarryObject team &&
                 (liftable.Holders.Count == 2 || team.SetDownByBothHolders);
             if (sideBySideGrip && sideBySideGrip.isActiveAndEnabled)
-                ShowState(VictimState.Calm);
+            {
+                // The two shoulders need an upright base pose, even for an unconscious or dead passenger.
+                if (currentState == VictimState.Downed || currentState == VictimState.Dead)
+                {
+                    if (sideBySideGrip.IsActivelySupported) ShowPose(Idle, true);
+                    // The remaining holder still owns the formation. Defer an obstructed
+                    // fall until the final release can safely reorient the body.
+                    else if (!DemoSupport || pose != Idle || sideBySideGrip.CanLieHere(body))
+                        ShowPose(Collapse, true);
+                }
+                else
+                    ShowState(VictimState.Calm);
+            }
             else if (currentState != VictimState.Downed && currentState != VictimState.Dead)
                 ShowState(VictimState.Cower);
             else if (carriedOverhead && !previouslyOverhead && animator && animator.speed > 0f && animator.HasState(0, Collapse))
@@ -201,13 +213,17 @@ public class VictimAI : MonoBehaviour
         {
             home = body.position;
             wasHeld = false;
-            lastReleaseTime = Time.fixedTime;
             calmUntil = Time.time + idleDuration;
+            if (sideBySideGrip && (currentState == VictimState.Downed || currentState == VictimState.Dead))
+            {
+                if (DemoSupport && safeZones.Count == 0) sideBySideGrip.PrepareFall(body);
+                ShowPose(Collapse, true);
+            }
         }
 
-        // A released body can take a few physics steps to settle into the trigger.
-        if (animator && Time.fixedTime - lastReleaseTime <= .4f && !isSafe &&
-            currentState != VictimState.Dead && safeZones.Count > 0)
+        // Allow late arrivals, but never interrupt a reserved pickup or a held pose.
+        if (animator && !isSafe && currentState != VictimState.Dead &&
+            safeZones.Count > 0 && !AwaitingPickupContact)
         {
             safeZones.RemoveWhere(zone => !zone || !zone.isActiveAndEnabled);
             if (safeZones.Count > 0)
@@ -417,21 +433,32 @@ public class VictimAI : MonoBehaviour
 
     private void ShowState(VictimState state)
     {
-        if (overheadGrip && state == VictimState.Downed && currentState != state && !liftable.IsLifted)
-            overheadGrip.PrepareFall(body);
+        if (state == VictimState.Downed && currentState != state && !liftable.IsLifted)
+        {
+            if (DemoSupport)
+            {
+                SuspendNavigation();
+                DriveBody(Vector3.zero);
+                sideBySideGrip.PrepareFall(body);
+            }
+            else if (overheadGrip) overheadGrip.PrepareFall(body);
+        }
         currentState = state;
         SetDownedRotationLock((state == VictimState.Downed || state == VictimState.Dead) && !liftable.IsLifted);
-        if (!animator || !animator.runtimeAnimatorController) return;
         int nextPose = state == VictimState.Walking ? Walk :
             state == VictimState.Panic ? Panic :
             state == VictimState.Downed || state == VictimState.Dead || (state == VictimState.Cower && UsesLyingCarryPose) ? Collapse :
             state == VictimState.Recovering ? Recover : Idle;
+        ShowPose(nextPose, state == VictimState.Cower && UsesLyingCarryPose);
+    }
+
+    private void ShowPose(int nextPose, bool useSettledCollapse)
+    {
+        if (!animator || !animator.runtimeAnimatorController) return;
         if (pose == nextPose || !animator.HasState(0, nextPose)) return;
         pose = nextPose;
         animator.speed = 1f;
-        // A conscious passenger settles straight into the supported, face-up frame.
-        // Health and recovery still depend on the gameplay state, not this clip.
-        if (state == VictimState.Cower && UsesLyingCarryPose)
+        if (nextPose == Collapse && useSettledCollapse)
             animator.CrossFade(Collapse, .08f, 0, 1f);
         else
             animator.CrossFadeInFixedTime(pose, .10f, 0);
@@ -445,7 +472,7 @@ public class VictimAI : MonoBehaviour
         var groundedConstraints = RigidbodyConstraints.FreezeRotation;
         // Once the large body has settled into clear space, a player brushing its
         // upright capsule must not push the extended head back through a partition.
-        if (overheadGrip) groundedConstraints |= RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ;
+        if (overheadGrip || DemoSupport) groundedConstraints |= RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ;
         if (downedRotationLocked != locked)
         {
             if (locked)

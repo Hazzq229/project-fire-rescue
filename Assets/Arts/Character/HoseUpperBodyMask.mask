@@ -42,13 +42,13 @@ AvatarMask:
   - m_Path: metarig.009/Bone
     m_Weight: 0
   - m_Path: metarig.009/Bone/forearm.L.IK
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/forearm.L.IK/forearm.L.IK_end
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/forearm.R.IK
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/forearm.R.IK/forearm.R.IK_end
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/Heel.IK.L
     m_Weight: 0
   - m_Path: metarig.009/Bone/Heel.IK.L/Heel.IK.L_end
@@ -76,11 +76,11 @@ AvatarMask:
   - m_Path: metarig.009/Bone/spine/pelvis.R/pelvis.R_end
     m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/shoulder.L
     m_Weight: 1
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/shoulder.L/upper_arm.L
@@ -102,13 +102,13 @@ AvatarMask:
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/shoulder.R/upper_arm.R/forearm.R/hand.R/hand.R_end
     m_Weight: 1
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/spine.004
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/spine.004/spine.005
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/spine.004/spine.005/spine.006
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/spine.001/spine.002/spine.003/spine.004/spine.005/spine.006/spine.006_end
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/spine/thigh.L
     m_Weight: 0
   - m_Path: metarig.009/Bone/spine/thigh.L/shin.L
@@ -130,13 +130,13 @@ AvatarMask:
   - m_Path: metarig.009/Bone/spine/thigh.R/shin.R/foot.R/toe.R/toe.R_end
     m_Weight: 0
   - m_Path: metarig.009/Bone/upper_arm.L.IK
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/upper_arm.L.IK/upper_arm.L.IK_end
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/Upper_arm.R.IK
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: metarig.009/Bone/Upper_arm.R.IK/Upper_arm.R.IK_end
-    m_Weight: 1
+    m_Weight: 0
   - m_Path: NurbsPath.010
     m_Weight: 0
   - m_Path: retopo.010

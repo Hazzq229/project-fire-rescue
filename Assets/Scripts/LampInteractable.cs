@@ -10,7 +10,6 @@ namespace HGame.Objects
         [SerializeField] private Light lampLight;
         [SerializeField] private Renderer bulbRenderer;
         [SerializeField] private bool initiallyOn = true;
-        [SerializeField] private string switchAnimation = "DoorPush";
         [SerializeField, Min(.1f)] private float interactionReach = .85f;
         [SerializeField] private Color onColor = new Color(1f, .76f, .32f, 1f);
         [SerializeField] private Color offColor = new Color(.16f, .13f, .09f, 1f);
@@ -31,7 +30,6 @@ namespace HGame.Objects
             }
         }
         public override Transform GetInteractionPoint(int index) => index == 0 ? interactionPoint : null;
-        public override string AnimationFor(bool nextState, int pointIndex) => switchAnimation;
 
         private void Awake()
         {

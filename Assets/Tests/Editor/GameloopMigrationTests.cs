@@ -160,9 +160,9 @@ public class GameloopMigrationTests
             var visual = (GameObject)F(slot, "generatedVisuals");
             Assert.NotNull(visual);
             var skins = visual.GetComponentsInChildren<SkinnedMeshRenderer>();
-            var hat = skins.Single(r => r.name == "Topi_Pemadam");
+            var hat = skins.Single(r => r.name == (string)F(slot, "headgearMeshName"));
             Assert.IsTrue(hat.enabled); Assert.NotNull(hat.sharedMesh);
-            Assert.AreEqual("RigidHead_Topi_Pemadam", hat.sharedMesh.name);
+            Assert.AreEqual(player == p1 ? "Rubah_Helm_Pemadam" : "Kucing_Helm_Pemadam", hat.sharedMesh.name);
             Assert.IsTrue(UnityEditor.AssetDatabase.Contains(hat.sharedMesh), "The fitted rigid helmet must remain a persistent asset");
             Assert.Greater(hat.sharedMesh.vertexCount, 100);
         }
@@ -199,10 +199,295 @@ public class GameloopMigrationTests
         }
     }
 
+    static void OpenInteractionScene()
+    {
+        EditorSceneManager.OpenScene(Scene);
+        // Test the whole route without random hazard damage cancelling an interaction.
+        foreach (Behaviour spawner in UnityEngine.Object.FindObjectsOfType(T("FireSpawner"))) spawner.enabled = false;
+        foreach (Behaviour fire in UnityEngine.Object.FindObjectsOfType(T("Fire")))
+        {
+            fire.enabled = false;
+            UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(fire);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator GameplayDoorPalmsMeetBothSidesAtContact()
+    {
+        OpenInteractionScene();
+        yield return new EnterPlayMode();
+        Keys();
+        yield return Wait(.4f);
+        var doors = UnityEngine.Object.FindObjectsOfType(T("HGame.Objects.DoorInteractable")).Cast<Component>().ToArray();
+        Assert.AreEqual(7, doors.Length);
+        var failures = new List<string>();
+        float previous = Time.captureDeltaTime;
+        try
+        {
+            Time.captureDeltaTime = .02f;
+            foreach (string id in new[] { "Player1", "Player2" })
+            {
+                var player = GameObject.Find(id);
+                Position(GameObject.Find(id == "Player1" ? "Player2" : "Player1"), new Vector3(35, .35f, 30), Quaternion.identity);
+                var actor = player.GetComponent("DoorInteractionController");
+                var reach = player.GetComponent("AdaptiveDoorReach");
+                Assert.IsNotNull(reach, player.name);
+                var palm = (Vector3)F(reach, "palmLocal");
+                var hand = player.transform.Find("CharacterAppearance").GetComponentsInChildren<Transform>().Single(t => t.name == "hand.R");
+                foreach (var door in doors)
+                foreach (int side in new[] { 0, 1 })
+                {
+                    var point = (Transform)Call(door, "GetInteractionPoint", side);
+                    Position(player, point.position, point.rotation);
+                    yield return Wait(.22f);
+                    foreach (bool opening in new[] { true, false })
+                    {
+                        string label = $"{player.name} {door.name} side={side} opening={opening}";
+                        Keys(id == "Player1" ? "E" : "RightShift");
+                        yield return null;
+                        Keys();
+                        for (int tick = 0; tick < 3 && P(actor, "ActiveTarget") == null; tick++) yield return null;
+                        if (!ReferenceEquals(door, P(actor, "ActiveTarget")))
+                        {
+                            failures.Add(label + " unreachable, selected " + P(actor, "ActiveTarget"));
+                            yield return WaitInteraction(actor);
+                            break;
+                        }
+                        var grip = (Transform)F(reach, "grip");
+                        float start = Time.time;
+                        while (!(bool)P(door, "IsMoving") && Time.time - start < 1f) yield return null;
+                        Assert.IsTrue((bool)P(door, "IsMoving"), label);
+                        float gap = Vector3.Distance(hand.TransformPoint(palm), grip.position);
+                        Debug.Log($"PALM {label} gap={gap:F4} time={Time.time-start:F3}");
+                        if (gap > .025f) failures.Add(label + $" missed by {gap:F3} m");
+                        Assert.IsTrue(player.GetComponent<Animator>().GetCurrentAnimatorClipInfo(0)
+                            .Any(info => info.clip.name == "ObjectInteraction_Fast"), label);
+                        if (door.name == "MainDoor_Left" || door.name == "PF_InteractiveDoor (3)")
+                            DemoDoorContactTests.Capture("Gameplay_" + label, player.transform, grip.position);
+                        yield return WaitInteraction(actor);
+                        Assert.AreEqual(opening, P(door, "IsOpen"), label);
+                        yield return Wait(.18f);
+                    }
+                }
+            }
+            Assert.IsEmpty(failures, string.Join("\n", failures));
+        }
+        finally { Time.captureDeltaTime = previous; Keys(); }
+    }
+
+    [UnityTest]
+    public IEnumerator BothPlayersWalkThroughDuringTheOpeningSwing()
+    {
+        OpenInteractionScene();
+        yield return new EnterPlayMode();
+        Keys();
+        yield return Wait(.6f);
+        var door = C(GameObject.Find("PF_InteractiveDoor (3)"), "HGame.Objects.DoorInteractable");
+        var leaf = (Rigidbody)F(door, "hingeBody");
+        float previous = Time.captureDeltaTime;
+        try
+        {
+            Time.captureDeltaTime = .02f;
+            foreach (int side in new[] { 0, 1 })
+            {
+                var player = GameObject.Find(side == 0 ? "Player1" : "Player2");
+                var other = GameObject.Find(side == 0 ? "Player2" : "Player1");
+                var controller = C(player, "HPlayer.DoorInteractionController");
+                var mover = C(player, "ThirdPersonPlayerController");
+                var animator = player.GetComponent<Animator>();
+                var body = player.GetComponent<Rigidbody>();
+                var point = (Transform)Call(door, "GetInteractionPoint", side);
+                Position(other, new Vector3(35f, .35f, 28f), Quaternion.identity);
+                Position(player, point.position - point.forward * .2f, point.rotation);
+                yield return Wait(.25f);
+                var closed = leaf.rotation;
+                var forward = Vector3.ProjectOnPlane(point.forward, Vector3.up).normalized;
+                // Camera-relative input can point into the hinge. Aim into the clear side of the opening.
+                Vector3 away = Vector3.ProjectOnPlane(point.position - leaf.position, Vector3.up);
+                Vector3 aim = forward + .2f * Vector3.ProjectOnPlane(away, forward).normalized;
+                var keys = side == 0 ? new[] { "W", "D", "S", "A" } :
+                    new[] { "UpArrow", "RightArrow", "DownArrow", "LeftArrow" };
+                var directions = new[] { Vector2.up, Vector2.right, Vector2.down, Vector2.left };
+                var input = Enumerable.Range(0, 4)
+                    .SelectMany(i => new[] { new[] { i }, new[] { i, (i + 1) % 4 } })
+                    .OrderByDescending(indices => Vector3.Dot(aim, (Vector3)Call(mover, "GetCameraRelativeDirection",
+                        indices.Aggregate(Vector2.zero, (v, i) => v + directions[i]).normalized)))
+                    .First();
+                Call(controller, "TryInteract");
+                Assert.AreSame(door, P(controller, "ActiveTarget"));
+                Keys(input.Select(i => keys[i]).ToArray());
+                for (float until = Time.time + 1f; !(bool)P(door, "IsMoving") && Time.time < until;)
+                {
+                    Assert.IsTrue((bool)F(mover, "_movementLocked"));
+                    yield return null;
+                }
+                Assert.IsTrue((bool)P(door, "IsMoving"));
+                Assert.IsTrue((bool)F(controller, "contactReceived"));
+                Assert.IsFalse((bool)F(mover, "_movementLocked"));
+                Assert.IsTrue((bool)P(C(player, "HPlayer.InteractionController"), "ExternalInteractionLocked"));
+                float contact = Time.time, firstStep = -1f, walk = -1f, peak = 0f, rebound = 0f;
+                Vector3 start = body.position;
+                while ((bool)P(door, "IsMoving") && Time.time < contact + .5f)
+                {
+                    float angle = Quaternion.Angle(closed, leaf.rotation);
+                    peak = Mathf.Max(peak, angle);
+                    rebound = Mathf.Max(rebound, peak - angle);
+                    if (firstStep < 0f && Vector3.Dot(body.position - start, forward) > .001f)
+                        firstStep = Time.time - contact;
+                    if (walk < 0f && animator.GetCurrentAnimatorStateInfo(0).IsName("Walking"))
+                        walk = Time.time - contact;
+                    yield return null;
+                }
+                float travel = Vector3.Dot(body.position - start, forward);
+                Debug.Log($"DOOR {player.name} step={firstStep:F3} walk={walk:F3} swing={Time.time-contact:F3} travel={travel:F3} rebound={rebound:F2}");
+                Assert.IsTrue((bool)P(door, "IsOpen"));
+                Assert.That(firstStep, Is.InRange(0f, .041f));
+                Assert.GreaterOrEqual(walk, 0f);
+                Assert.Greater(travel, .05f);
+                Assert.That(rebound, Is.InRange(1f, 5f));
+                Assert.Less(Quaternion.Angle(leaf.rotation, (Quaternion)F(door, "targetRotation")), .1f);
+                for (float until = Time.time + .55f; Time.time < until; )
+                {
+                    yield return null;
+                    Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("Walking"),
+                        $"{player.name} interrupted at {body.position}, input={F(mover, "_inputVector")}");
+                    if (Vector3.Dot(body.position - leaf.position, forward) > .12f) break;
+                }
+                float crossed = Vector3.Dot(body.position - leaf.position, forward);
+                Debug.Log($"DOOR {player.name} depth={crossed:F3} t={Time.time-contact:F3}");
+                Keys();
+                Assert.Greater(crossed, 0f, "Did not cross the doorway");
+                yield return Wait(.25f);
+                Position(player, point.position, point.rotation);
+                yield return Wait(.2f);
+                Call(controller, "TryInteract");
+                yield return WaitInteraction(controller);
+                Assert.IsFalse((bool)P(door, "IsOpen"));
+            }
+        }
+        finally { Keys(); Time.captureDeltaTime = previous; }
+    }
+
+    [UnityTest]
+    public IEnumerator GameplayDoorKeepsContactAndSoloCarryForBothPlayers()
+    {
+        OpenInteractionScene();
+        yield return new EnterPlayMode();
+        Keys();
+        yield return Wait(.6f);
+        var door = C(GameObject.Find("PF_InteractiveDoor (3)"), "HGame.Objects.DoorInteractable");
+        var lamp = C(GameObject.Find("Adaptive_Lamp"), "HGame.Objects.LampInteractable");
+        var computer = GameObject.Find("Carry_Props_Computer_01");
+        var item = C(computer, "HInteractions.Liftable");
+        float previous = Time.captureDeltaTime;
+        try
+        {
+            Time.captureDeltaTime = .02f;
+            foreach (int side in new[] { 0, 1 })
+            {
+                var player = GameObject.Find(side == 0 ? "Player1" : "Player2");
+                var other = GameObject.Find(side == 0 ? "Player2" : "Player1");
+                var controller = C(player, "HPlayer.DoorInteractionController");
+                var interaction = C(player, "HPlayer.InteractionController");
+                var mover = C(player, "ThirdPersonPlayerController");
+                var point = (Transform)Call(door, "GetInteractionPoint", side);
+                Position(other, new Vector3(35f, .35f, 28f), Quaternion.identity);
+                Position(player, point.position - point.forward * .2f, point.rotation);
+                yield return Wait(.25f);
+                var body = player.GetComponent<Rigidbody>();
+                body.velocity = point.forward * .5f;
+                float start = Time.time;
+                Call(controller, "TryInteract");
+                Assert.AreSame(door, P(controller, "ActiveTarget"));
+                Assert.IsFalse((bool)P(door, "IsMoving"), "Input must wait for Object_Contact");
+                Assert.IsFalse((bool)Call(door, "TryReserve", C(other, "HPlayer.DoorInteractionController"), true));
+                while (!(bool)P(door, "IsMoving") && Time.time < start + 1f) yield return null;
+                Assert.IsTrue((bool)F(controller, "contactReceived"));
+                Assert.IsTrue(player.GetComponent<Animator>().GetCurrentAnimatorClipInfo(0)
+                    .Any(info => info.clip.name == "ObjectInteraction_Fast"));
+                Assert.That((float)F(door, "duration"), Is.EqualTo(.22f).Within(.001f));
+                Assert.IsFalse((bool)F(mover, "_movementLocked"), "Movement must unlock at palm contact");
+                float contact = Time.time;
+                yield return WaitInteraction(controller);
+                Debug.Log($"DOOR {player.name} contact={contact-start:F3} release={Time.time-start:F3}");
+                Assert.IsTrue((bool)P(door, "IsOpen"));
+                // Walking unlocks at contact. With no move input the arm completes its authored recovery.
+                Assert.That(Time.time - start, Is.InRange(.88f, 1.18f));
+                Assert.IsFalse((bool)F(mover, "_movementLocked"));
+                yield return Wait(.2f);
+                Call(controller, "TryInteract");
+                yield return WaitInteraction(controller);
+                Assert.IsFalse((bool)P(door, "IsOpen"));
+                Position(player, new Vector3(30f, .35f, 28f), Quaternion.identity);
+                Position(computer, new Vector3(30f, .75f, 28.65f), Quaternion.identity);
+                Call(interaction, "PickUpObject", item);
+                yield return Wait(.5f);
+                Assert.AreSame(item, P(interaction, "HeldObject"));
+                var lampPoint = (Transform)Call(lamp, "GetInteractionPoint", 0);
+                Position(player, lampPoint.position, lampPoint.rotation);
+                bool lit = (bool)P(lamp, "IsOn");
+                Call(controller, "TryInteract");
+                Assert.IsNull(P(controller, "ActiveTarget"));
+                Assert.AreEqual(lit, P(lamp, "IsOn"));
+                Position(player, point.position - point.forward * .55f, point.rotation);
+                foreach (bool open in new[] { true, false })
+                {
+                    Call(controller, "TryInteract");
+                    Assert.IsTrue((bool)P(door, "IsMoving"), player.name + " solo carry");
+                    Assert.IsFalse((bool)P(door, "Available"));
+                    Assert.IsFalse((bool)P(controller, "IsInteractingWithObject"));
+                    Assert.IsFalse((bool)P(interaction, "ExternalInteractionLocked"));
+                    Assert.IsFalse((bool)F(mover, "_movementLocked"));
+                    yield return Wait(.4f);
+                    Assert.AreEqual(open, P(door, "IsOpen"));
+                    Assert.IsTrue((bool)P(door, "Available"));
+                    Assert.AreSame(item, P(interaction, "HeldObject"));
+                    VisiblePropContacts(player);
+                }
+                Call(interaction, "ReleaseHeldObject");
+                Position(computer, new Vector3(32f, .75f, 28f), Quaternion.identity);
+            }
+        }
+        finally { Time.captureDeltaTime = previous; }
+    }
+
+    [UnityTest]
+    public IEnumerator TeamAndHoseGripsCannotOperateDoor()
+    {
+        OpenInteractionScene();
+        yield return new EnterPlayMode();
+        Keys();
+        yield return Wait(.6f);
+        var player = GameObject.Find("Player1");
+        var actor = C(player, "HPlayer.InteractionController");
+        var controller = C(player, "HPlayer.DoorInteractionController");
+        var door = C(GameObject.Find("PF_InteractiveDoor (3)"), "HGame.Objects.DoorInteractable");
+        var point = (Transform)Call(door, "GetInteractionPoint", 0);
+        var table = C(GameObject.Find("Carry_Props_Table_05"), "TA.AdaptiveAnimation.CooperativeCarryObject");
+        var nozzle = C(GameObject.Find("HoseNozzle"), "TA.AdaptiveAnimation.CooperativeHoseGrip");
+        foreach (var held in new[] { table, nozzle })
+        {
+            Vector3 stance = held == table
+                ? (Vector3)Call(table, "GetStance", Enum.Parse(T("TA.AdaptiveAnimation.CarryRole"), "Back"), .35f)
+                : nozzle.transform.position - Vector3.forward * .45f;
+            Position(player, stance, Quaternion.identity);
+            Call(actor, "PickUpObject", held);
+            Assert.AreSame(held, P(actor, "HeldObject"));
+            Position(player, point.position, point.rotation);
+            Call(controller, "TryInteract");
+            Assert.IsTrue((bool)P(door, "Available"));
+            Assert.IsFalse((bool)P(door, "IsMoving"));
+            Assert.AreSame(held, P(actor, "HeldObject"));
+            Assert.Greater((float)F(actor, "blockedUntil"), Time.time);
+            Call(actor, "ReleaseHeldObject");
+            yield return Wait(.6f);
+        }
+    }
+
     [UnityTest]
     public IEnumerator AllDestinationDoorsOpenAwayAndCloseFromTheSamePosition()
     {
-        EditorSceneManager.OpenScene(Scene);
+        OpenInteractionScene();
         yield return new EnterPlayMode();
         HoseCheck("ResetKeyboard");
         var player = GameObject.Find("Player1");
@@ -225,7 +510,9 @@ public class GameloopMigrationTests
                 Call(controller, "TryInteract");
                 if (!ReferenceEquals(door, P(controller, "ActiveTarget")))
                 {
-                    failures.Add(door.name + " side=" + side + " cannot select/open");
+                    failures.Add(door.name + " side=" + side + " cannot select/open at " + player.transform.position +
+                        " point=" + point.position + " selected=" + P(controller, "ActiveTarget") +
+                        " state=" + player.GetComponent<Animator>().GetCurrentAnimatorStateInfo(0).fullPathHash);
                     continue;
                 }
                 yield return WaitInteraction(controller);
@@ -250,7 +537,7 @@ public class GameloopMigrationTests
     [UnityTest]
     public IEnumerator DestinationLampTogglesThroughAnimationContact()
     {
-        EditorSceneManager.OpenScene(Scene);
+        OpenInteractionScene();
         yield return new EnterPlayMode();
         HoseCheck("ResetKeyboard");
         var lamp = C(GameObject.Find("Adaptive_Lamp"), "HGame.Objects.LampInteractable");
@@ -314,7 +601,7 @@ public class GameloopMigrationTests
     [UnityTest]
     public IEnumerator DestinationLampRejectsBlockedAndOutOfRangeApproaches()
     {
-        EditorSceneManager.OpenScene(Scene);
+        OpenInteractionScene();
         yield return new EnterPlayMode();
         HoseCheck("ResetKeyboard");
         var player = GameObject.Find("Player1");
@@ -424,6 +711,169 @@ public class GameloopMigrationTests
     }
 
     [UnityTest]
+    public IEnumerator SprayHitsEachFireOncePerStepAndStopsAtSolids()
+    {
+        EditorSceneManager.OpenScene(Scene);
+        yield return new EnterPlayMode();
+        yield return null;
+        var water = C(GameObject.Find("HoseNozzle"), "HGame.Objects.HoseWaterController");
+        var origin = (Transform)F(water, "raycastOrigin");
+        water.GetType().GetField("flow", Flags).SetValue(water, 1f);
+        // Use the saved nozzle settings in an empty part of the scene.
+        origin.SetPositionAndRotation(new Vector3(100f, 50f, 100f), Quaternion.identity);
+        BoxCollider Box(float x, float z, bool trigger)
+        {
+            var box = new GameObject("Water arc probe").AddComponent<BoxCollider>();
+            box.transform.position = origin.position + new Vector3(x, 0f, z);
+            box.size = new Vector3(.08f, .5f, .4f);
+            box.isTrigger = trigger;
+            return box;
+        }
+        var first = Box(.23f, .95f, true).gameObject.AddComponent(T("Fire"));
+        var second = Box(-.22f, 1.55f, true).gameObject.AddComponent(T("Fire"));
+        var outside = Box(.42f, .75f, true).gameObject.AddComponent(T("Fire"));
+        var behind = Box(0f, 2.65f, true).gameObject.AddComponent(T("Fire"));
+        var wall = Box(0f, 2.1f, false);
+        wall.size = new Vector3(2f, 2f, .1f);
+        Box(0f, .55f, true);
+        Physics.SyncTransforms();
+
+        float amount = (float)F(water, "extinguishRate") * (float)F(water, "flow") * Time.fixedDeltaTime;
+        Assert.Greater(amount, 0f);
+        for (int step = 1; step <= 2; step++)
+        {
+            Call(water, "HandleFireExtinguishing");
+            Assert.That((float)Call(first, "GetIntensity"), Is.EqualTo(1f - amount * step).Within(.0001f),
+                "A flame crossing two adjacent segments must receive one dose");
+            Assert.That((float)Call(second, "GetIntensity"), Is.EqualTo(1f - amount * step).Within(.0001f));
+            Assert.AreEqual(1f, Call(outside, "GetIntensity"));
+            Assert.AreEqual(1f, Call(behind, "GetIntensity"));
+        }
+        wall.isTrigger = true;
+        Call(water, "HandleFireExtinguishing");
+        Assert.Less((float)Call(behind, "GetIntensity"), 1f, "A trigger must pass water");
+    }
+
+    [UnityTest]
+    public IEnumerator ExtinguishingSpawnedFlameAlsoClearsBurningObject()
+    {
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        yield return new EnterPlayMode();
+        var item = new GameObject("Combustible").AddComponent(T("CombustObject"));
+        var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/VFX/PREFABS/Mini Fire.prefab");
+        Assert.NotNull(prefab);
+        item.GetType().GetField("firePrefab", Flags).SetValue(item, prefab);
+        yield return null;
+        Call(item, "ApplyHeat", 100f / Time.deltaTime);
+        Assert.AreEqual("Ignited", F(item, "state").ToString());
+        yield return null;
+        var fire = (Component)UnityEngine.Object.FindObjectOfType(T("Fire"));
+        Assert.NotNull(fire);
+        Call(item, "ApplyHeat", 100f / Time.deltaTime);
+        Assert.AreEqual("Burning", F(item, "state").ToString());
+        Assert.IsFalse((bool)Call(fire, "TryExtinguish", .25f));
+        yield return null;
+        Assert.AreEqual("Burning", F(item, "state").ToString());
+        Assert.IsTrue((bool)Call(fire, "TryExtinguish", 1f));
+        yield return null;
+        Assert.AreEqual("Extinguised", F(item, "state").ToString());
+        Call(item, "ApplyHeat", 100f / Time.deltaTime);
+        Assert.AreEqual("Extinguised", F(item, "state").ToString());
+    }
+
+    [UnityTest]
+    public IEnumerator SafeZoneRescuesWithoutRecentDropAndFinishesRecovery()
+    {
+        EditorSceneManager.OpenScene(Scene);
+        yield return new EnterPlayMode();
+        yield return new WaitForSecondsRealtime(.6f);
+        var zone = (Component)UnityEngine.Object.FindObjectOfType(T("SafeZoneTrigger"));
+        var center = zone.GetComponent<Collider>().bounds.center + Vector3.up * .4f;
+        var survivor = C(GameObject.Find("Victim"), "VictimAI");
+        var badak = C(GameObject.Find("BadakSurvivor"), "VictimAI");
+        var manager = (Component)UnityEngine.Object.FindObjectOfType(T("GameManager"));
+        Assert.IsFalse((bool)F(survivor, "isSafe"));
+        Call(survivor, "ApplyFireDamage", 10000f);
+        Assert.AreEqual("Downed", F(survivor, "currentState").ToString());
+        Position(survivor.gameObject, center - Vector3.right, Quaternion.identity);
+        yield return new WaitForSecondsRealtime(.15f);
+        Assert.IsTrue((bool)F(survivor, "isSafe"), "A downed survivor in the trigger needs no prior pickup");
+        Assert.AreEqual("Recovering", F(survivor, "currentState").ToString());
+        Assert.IsFalse(((Behaviour)C(survivor.gameObject, "HInteractions.Liftable")).enabled);
+        Assert.AreEqual("Playing", P(manager, "CurrentState").ToString());
+
+        Position(badak.gameObject, center + Vector3.right, Quaternion.identity);
+        float deadline = Time.realtimeSinceStartup + 10f;
+        while (Time.timeScale > 0f && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.AreEqual("Rescued", F(badak, "currentState").ToString());
+        Assert.AreEqual("Rescued", F(survivor, "currentState").ToString());
+        Assert.IsTrue(survivor.GetComponentInChildren<Animator>().GetCurrentAnimatorStateInfo(0).IsName("Base Layer.Idle"));
+        Assert.AreEqual("Victory", P(manager, "CurrentState").ToString());
+        Assert.AreEqual("2", P(F(manager, "victimRescuedText"), "text"));
+        Assert.AreEqual(0f, Time.timeScale);
+    }
+
+    [UnityTest]
+    public IEnumerator SafeZoneWaitsForBothPlayersToReleaseBadak()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
+        yield return new EnterPlayMode();
+        yield return new WaitForSecondsRealtime(.4f);
+        var badak = GameObject.Find("Demo_BadakSurvivor");
+        Assert.NotNull(badak);
+        var victim = C(badak, "VictimAI");
+        var team = C(badak, "TA.AdaptiveAnimation.CooperativeCarryObject");
+        Assert.NotNull(team);
+        var zone = (Component)UnityEngine.Object.FindObjectOfType(T("SafeZoneTrigger"));
+        var players = new[] { GameObject.Find("Player1"), GameObject.Find("Player2") };
+        var actors = players.Select(p => C(p, "HPlayer.InteractionController")).ToArray();
+        Position(badak, new Vector3(4.8f, 1.15f, 0f), Quaternion.Euler(0f, 90f, 0f));
+        yield return new WaitForSecondsRealtime(.15f);
+        for (int i = 0; i < 2; i++)
+        {
+            Vector3 inward = badak.transform.right * (i == 0 ? 1f : -1f);
+            Vector3 stance = badak.transform.position - inward * .65f;
+            stance.y = .68f;
+            Position(players[i], stance, Quaternion.LookRotation(inward));
+        }
+        yield return new WaitForSecondsRealtime(.2f);
+        foreach (var actor in actors) Call(actor, "BeginPickup", team);
+        float deadline = Time.realtimeSinceStartup + 6f;
+        // Avoid capturing team across the EnterPlayMode domain reload.
+        while (actors.Any(a => P(a, "HeldObject") == null || (bool)P(a, "IsPickingUp")) &&
+               Time.realtimeSinceStartup < deadline) yield return null;
+        // The relocated zone can cover both Room 2 survivors. Establish the fatality before either enters.
+        var dead = C(GameObject.Find("Demo_TupaiSurvivor"), "VictimAI");
+        Assert.IsFalse((bool)F(dead, "isSafe"));
+        Call(dead, "DieFromFire");
+        zone.transform.position = badak.transform.position;
+        Physics.SyncTransforms();
+        yield return new WaitForSecondsRealtime(.6f);
+        Assert.IsTrue(zone.GetComponent<Collider>().bounds.Intersects(badak.GetComponent<CapsuleCollider>().bounds));
+        foreach (var actor in actors)
+        {
+            Assert.AreSame(team, P(actor, "HeldObject"));
+            Assert.IsTrue((bool)P(C(actor.gameObject, "TA.AdaptiveAnimation.SurvivorCarryAnimation"), "UsesSideBySidePose"));
+        }
+        Assert.IsFalse((bool)F(victim, "isSafe"));
+        Call(actors[0], "ReleaseHeldObject");
+        yield return new WaitForSecondsRealtime(.15f);
+        Assert.AreSame(team, P(actors[1], "HeldObject"));
+        Assert.IsFalse((bool)F(victim, "isSafe"));
+        Call(actors[1], "ReleaseHeldObject");
+        yield return new WaitForSecondsRealtime(.25f);
+        Assert.IsTrue((bool)F(victim, "isSafe"));
+        Assert.AreEqual("Rescued", F(victim, "currentState").ToString());
+
+        zone.transform.position = dead.transform.position;
+        Physics.SyncTransforms();
+        yield return new WaitForSecondsRealtime(.2f);
+        Assert.IsTrue(zone.GetComponent<Collider>().bounds.Intersects(dead.GetComponent<CapsuleCollider>().bounds));
+        Assert.AreEqual("Dead", F(dead, "currentState").ToString());
+        Assert.IsFalse((bool)F(dead, "isSafe"));
+    }
+
+    [UnityTest]
     public IEnumerator DestinationHosePressureReelAndExtinguishing()
     {
         EditorSceneManager.OpenScene(Scene);
@@ -438,8 +888,13 @@ public class GameloopMigrationTests
         // The saved hose initially faces a solid level wall. Turn onto the open road.
         Keys("L"); yield return Wait(.58f); Keys(); yield return Wait(.5f);
         Assert.IsTrue((bool)P(hose, "ReadyToSpray"));
-        for (int i = 0; i < 35; i++) Call(hose, "StepPressure", true, .1f);
+        for (int i = 0; i < 14; i++) Call(hose, "StepPressure", true, .1f);
         Assert.That((float)P(hose, "Pressure"), Is.EqualTo(.7f).Within(.01f));
+        Call(hose, "LateUpdate");
+        var bar = (RectTransform)F(hose, "pressureBar");
+        Assert.IsTrue(bar.gameObject.activeInHierarchy);
+        var fill = (RectTransform)((Component)F(hose, "pressureFill")).transform;
+        Assert.That(fill.anchorMax.x, Is.EqualTo(.7f / 1.25f).Within(.001f));
         Assert.IsTrue((bool)P(water, "IsShooting"));
         float length = (float)P(hose, "HoseLength");
         Call(hose, "ToggleReel", C(GameObject.Find("Player2"), "HPlayer.InteractionController"), 1);
@@ -456,10 +911,14 @@ public class GameloopMigrationTests
         Assert.LessOrEqual((float)Call(fire, "GetIntensity"), 0f, "ray=" + origin.position + " aim=" + origin.forward +
             " hits=" + string.Join(",", Physics.RaycastAll(origin.position, origin.forward, 3f, ~0, QueryTriggerInteraction.Collide)
                 .OrderBy(h => h.distance).Select(h => h.collider.name + ":" + h.distance + ":" + h.collider.isTrigger)));
-        for (int i = 0; i < 30; i++) Call(hose, "StepPressure", false, .1f);
+        Call(hose, "StepPressure", false, .1f);
+        Assert.That((float)P(hose, "Pressure"), Is.EqualTo(.645f).Within(.001f));
+        for (int i = 0; i < 29; i++) Call(hose, "StepPressure", false, .1f);
         Assert.IsFalse((bool)P(water, "IsShooting"));
         Call(C(GameObject.Find("Player1"), "HPlayer.InteractionController"), "ReleaseHeldObject");
         Assert.IsNull(P(C(GameObject.Find("Player2"), "HPlayer.InteractionController"), "HeldObject"));
+        yield return null;
+        Assert.IsFalse(bar.gameObject.activeSelf);
     }
 
     [UnityTest]
@@ -659,18 +1118,43 @@ public class GameloopMigrationTests
 
     static void CheckPropSurface(GameObject player, GameObject item, List<string> issues)
     {
+        // A corner grip targets the wrist behind the lip. Measure the glove against the mesh.
+        Vector3[] glove = null;
+        if (item.GetComponent(T("TA.AdaptiveAnimation.CooperativeCarryObject")))
+        {
+            var renderer = player.transform.Find("CharacterAppearance").GetComponentsInChildren<SkinnedMeshRenderer>()
+                .First(r => r.enabled && (r.name == "Tangan" || r.name.Contains("telapak")));
+            var baked = new Mesh();
+            renderer.BakeMesh(baked, true);
+            glove = baked.vertices.Select(renderer.transform.TransformPoint).ToArray();
+            UnityEngine.Object.Destroy(baked);
+        }
         foreach (string side in new[] { "L", "R" })
         {
             Vector3 hand = VisibleBone(player, "hand." + side).position;
+            var points = glove == null ? new[] { hand } : glove.Where(p => Vector3.Distance(p, hand) < .155f).ToArray();
             float distance = float.PositiveInfinity;
             foreach (var filter in item.GetComponentsInChildren<MeshFilter>())
             {
                 var renderer = filter.GetComponent<MeshRenderer>();
                 if (!renderer || !renderer.enabled || !filter.sharedMesh) continue;
-                var vertices = filter.sharedMesh.vertices; var triangles = filter.sharedMesh.triangles;
+                // Read imported desk geometry in the editor without enabling Read/Write in the game.
+                using var snapshot = UnityEditor.MeshUtility.AcquireReadOnlyMeshData(filter.sharedMesh);
+                var mesh = snapshot[0];
+                using var positions = new Unity.Collections.NativeArray<Vector3>(mesh.vertexCount, Unity.Collections.Allocator.Temp);
+                mesh.GetVertices(positions);
+                var vertices = positions.ToArray();
+                var triangles = new List<int>();
+                for (int sub = 0; sub < mesh.subMeshCount; sub++)
+                {
+                    using var indices = new Unity.Collections.NativeArray<int>(mesh.GetSubMesh(sub).indexCount, Unity.Collections.Allocator.Temp);
+                    mesh.GetIndices(indices, sub);
+                    triangles.AddRange(indices.ToArray());
+                }
                 for (int i = 0; i < vertices.Length; i++) vertices[i] = filter.transform.TransformPoint(vertices[i]);
-                for (int i = 0; i < triangles.Length; i += 3)
-                    distance = Mathf.Min(distance, Vector3.Distance(hand, ClosestTriangle(hand,
+                foreach (var point in points)
+                for (int i = 0; i < triangles.Count; i += 3)
+                    distance = Mathf.Min(distance, Vector3.Distance(point, ClosestTriangle(point,
                         vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]])));
             }
             string sample = item.name + " " + player.name + " " + side + " hand-to-visible-surface=" + distance;
@@ -682,7 +1166,7 @@ public class GameloopMigrationTests
     [UnityTest]
     public IEnumerator DestinationPropsPickupVisibleContactsAndBodyLean()
     {
-        EditorSceneManager.OpenScene(Scene);
+        GameloopCarryMotionTests.OpenTableMotionScene();
         yield return new EnterPlayMode();
         HoseCheck("ResetKeyboard");
         var adapter = C(GameObject.Find("FR_Level_1"), "TA.AdaptiveAnimation.AdaptiveSceneProps");
@@ -727,9 +1211,9 @@ public class GameloopMigrationTests
         Call(a, "ReleaseHeldObject"); yield return Wait(1f);
         Assert.Less(Mathf.Abs((float)F(lean, "currentStylizedAngle")), .1f);
 
-        var table = GameObject.Find("Carry_Props_Table_01");
+        var table = GameObject.Find("Carry_Props_Table_05");
         var team = C(table, "TA.AdaptiveAnimation.CooperativeCarryObject");
-        Assert.IsTrue((bool)P(C(table, "TA.AdaptiveAnimation.ScenePropGripProvider"), "HasSurfaceGrips"));
+        Assert.IsTrue((bool)F(team, "cornerGrip"), "Office desk uses the calibrated corner grip");
         var teamLoad = C(table, "TA.AdaptiveAnimation.CarryAnimationLoad");
         Position(table, new Vector3(30f, .75f, 32f), Quaternion.identity);
         var role = T("TA.AdaptiveAnimation.CarryRole");

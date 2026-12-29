@@ -16,11 +16,7 @@ namespace HPlayer
         [SerializeField] private string idleStatePath = "Base Layer.Idle 0";
         [SerializeField, Min(1f)] private float maxActionSeconds = 8f;
         [SerializeField, Min(.05f)] private float alignmentDuration = .2f;
-        [Header("State names AND Trigger names must match")]
-        [SerializeField] private string openFrontAnimation = "DoorPush";
-        [SerializeField] private string openBackAnimation = "DoorPull";
-        [SerializeField] private string closeFrontAnimation = "DoorPull";
-        [SerializeField] private string closeBackAnimation = "DoorPush";
+        public const string InteractionState = "ObjectInteraction";
 
         public bool IsInteractingWithDoor { get; private set; }
         // Alias bagi pengguna kode versi lama: true juga ketika menutup.
@@ -33,10 +29,16 @@ namespace HPlayer
         private CapsuleCollider capsule;
         private ObjectInteractionTarget activeDoor;
         private Transform selectedPoint;
-        private bool entered, contactReceived, requested, stateExited;
+        private bool entered, contactReceived, requested, stateExited, walkReleased;
+        private static readonly int WalkingState = Animator.StringToHash("Base Layer.Walking");
+        private static readonly int IsWalking = Animator.StringToHash("isWalking");
         private float startedAt, requestedAt;
         private Coroutine alignRoutine;
+        private TA.AdaptiveAnimation.AdaptiveDoorReach demoReach;
         private int activeStateHash, activeTriggerHash;
+        internal bool UseGameplayDoorTiming => interactionController && interactionController.UseGameplayTiming && !demoReach;
+        internal bool UsesAdaptiveDoorReach => demoReach;
+        private bool QuickDoor => activeDoor is DoorInteractable && !demoReach && interactionController.UseGameplayTiming;
 
         private void Awake()
         {
@@ -46,6 +48,9 @@ namespace HPlayer
             if (!playerController) playerController = GetComponent<ThirdPersonPlayerController>();
             if (!interactionController) interactionController = GetComponent<InteractionController>();
             if (!animator) animator = GetComponentInChildren<Animator>();
+            // Resolve the demo controller before SurvivorCarryAnimation wraps it in Awake.
+            var demo = FindFirstObjectByType<TA.AdaptiveAnimation.DemoDoorBindings>();
+            if (demo) demo.Bind(animator);
         }
 
         private void Update()
@@ -60,21 +65,34 @@ namespace HPlayer
                     CancelAction("Door: referensi atau komponen dinonaktifkan.");
                     return;
                 }
-                if (stateExited && !activeDoor.IsMoving) FinishAction();
-                else if (requested && !entered && Time.time - requestedAt > 1.5f)
+                // Cancel the demo's return to its stationary closing anchor on the first move input.
+                if (walkReleased && demoReach && alignRoutine != null && playerController.RequestedMove.sqrMagnitude > .001f)
+                {
+                    StopCoroutine(alignRoutine);
+                    alignRoutine = null;
+                }
+                // Blend out of the push as soon as locomotion actually starts, even mid-swing.
+                bool walkingThrough = walkReleased && !stateExited && alignRoutine == null && animator.GetBool(IsWalking);
+                if (walkingThrough && !animator.IsInTransition(0) &&
+                    animator.GetCurrentAnimatorStateInfo(0).fullPathHash == activeStateHash &&
+                    animator.HasState(0, WalkingState))
+                    animator.CrossFadeInFixedTime(WalkingState, .1f, 0);
+
+                if ((QuickDoor || walkingThrough) && contactReceived && !stateExited && !activeDoor.IsMoving)
+                {
+                    if (!walkingThrough && animator.HasState(0, Animator.StringToHash(idleStatePath)))
+                        animator.CrossFadeInFixedTime(idleStatePath, .08f, 0);
+                    FinishAction();
+                }
+                else if (stateExited && !activeDoor.IsMoving) FinishAction();
+                else if (requested && !entered && Time.time - requestedAt > (QuickDoor ? 1f : 1.5f))
                     CancelAction("Door: state tidak masuk. Periksa Trigger, transition dan Behaviour.");
-                else if (Time.time - startedAt > maxActionSeconds)
+                else if (Time.time - startedAt > (QuickDoor ? 1.8f : maxActionSeconds))
                     CancelAction("Door: aksi terlalu lama. Periksa transition keluar dan durasi pintu.");
                 return;
             }
             if (localInput && localInput.ObjectInteractPressed)
                 TryInteract();
-        }
-
-        private string AnimationFor(bool opening, bool front)
-        {
-            if (opening) return front ? openFrontAnimation : openBackAnimation;
-            return front ? closeFrontAnimation : closeBackAnimation;
         }
 
         public void TryInteract()
@@ -87,46 +105,77 @@ namespace HPlayer
                 Debug.LogWarning("Door: isi Animator, Player Controller dan Interaction Controller.", this);
                 return;
             }
-            if (interactionController.HeldObject || interactionController.IsPickingUp ||
-                interactionController.ExternalInteractionLocked || body.isKinematic) return;
+            if (interactionController.IsPickingUp || interactionController.ExternalInteractionLocked || body.isKinematic) return;
+            var held = interactionController.HeldObject;
+            bool gameplay = UseGameplayDoorTiming;
+            if (held && !gameplay) return;
+            if (held && (!held.SupportsStableSingleCarry || held is TA.AdaptiveAnimation.CooperativeCarryObject ||
+                         held is TA.AdaptiveAnimation.CooperativeHoseGrip))
+            {
+                interactionController.PlayBlockedFeedback();
+                return;
+            }
 
             ObjectInteractionTarget nearest = null;
+            var reachLayer = held ? null : GetComponent<TA.AdaptiveAnimation.AdaptiveDoorReach>();
             Transform pointFound = null;
-            bool frontFound = true;
-            int pointIndex = 0;
             float best = float.PositiveInfinity;
             foreach (var door in ObjectInteractionTarget.ActiveTargets)
             {
-                if (!door || !door.Available) continue;
+                if (!door || !door.Available || (held && !(door is DoorInteractable))) continue;
                 for (int side = 0; side < door.InteractionPointCount; side++)
                 {
                     bool front = side == 0;
-                    Transform point = door.GetInteractionPoint(side);
-                    if (!point || Mathf.Abs(point.position.y - body.position.y) > 0.25f) continue;
+                    var hingedDoor = door as DoorInteractable;
+                    Transform point = held && hingedDoor ? hingedDoor.GetCarryPoint(front) : door.GetInteractionPoint(side);
+                    bool adaptiveDoor = hingedDoor && reachLayer;
+                    float heightLimit = hingedDoor && gameplay ? .5f : adaptiveDoor ? .45f : .25f;
+                    if (!point || Mathf.Abs(point.position.y - body.position.y) > heightLimit) continue;
                     Vector3 delta = point.position - body.position;
                     delta.y = 0f;
                     float distance = delta.sqrMagnitude;
-                    var hingedDoor = door as DoorInteractable;
                     var lamp = door as LampInteractable;
                     float reach = hingedDoor ? hingedDoor.InteractionReach : lamp ? lamp.InteractionReach : interactionDistance;
-                    if (hingedDoor) distance = hingedDoor.SelectionDistanceSquared(body.position, side);
-                    if (distance > reach * reach || distance > best) continue;
-                    Vector3 waypoint;
-                    bool blocked = hingedDoor && hingedDoor.TryGetClosingWaypoint(body.position, out waypoint)
-                        ? ApproachBlocked(body.position, waypoint, door) || ApproachBlocked(waypoint, point.position, door)
-                        : ApproachBlocked(body.position, point.position, door);
-                    if (blocked) continue;
+                    if (hingedDoor) distance = hingedDoor.SelectionDistanceSquared(body.position, side, point);
+                    if (distance > reach * reach) continue;
+                    // An open leaf may be farther away than the neighbouring closed leaf.
+                    // Keep the original distance gate and rank by the intended doorway too.
+                    if (adaptiveDoor && hingedDoor.IsOpen)
+                    {
+                        var closedPoint = hingedDoor.transform.Find(front ? "ClosedFrontPoint" : "ClosedBackPoint");
+                        if (closedPoint)
+                            distance = Mathf.Min(distance, Vector3.ProjectOnPlane(closedPoint.position - body.position, Vector3.up).sqrMagnitude);
+                    }
+                    if (distance > best) continue;
+                    // Rank only reachable targets. A failed plan keeps the previous candidate intact.
+                    if (adaptiveDoor)
+                    {
+                        if (!reachLayer.Plan(hingedDoor, point, ApproachBlocked)) continue;
+                    }
+                    else
+                    {
+                        bool blocked = hingedDoor && hingedDoor.TryGetClosingWaypoint(body.position, out var waypoint, held)
+                            ? ApproachBlocked(body.position, waypoint, door) || ApproachBlocked(waypoint, point.position, door)
+                            : ApproachBlocked(body.position, point.position, door);
+                        if (blocked) continue;
+                    }
                     best = distance;
                     nearest = door;
                     pointFound = point;
-                    frontFound = front;
-                    pointIndex = side;
                 }
             }
             if (!nearest) return;
             bool wantsOpen = !nearest.ActiveState;
-            string animationName = nearest.AnimationFor(wantsOpen, pointIndex) ?? AnimationFor(wantsOpen, frontFound);
-            if (string.IsNullOrWhiteSpace(animationName)) return;
+            if (held)
+            {
+                // A solo carrier keeps both hands on the load. Moving leaves remain unavailable
+                // after the reservation is released, even if this player is disabled mid-swing.
+                if (!nearest.TryReserve(this, wantsOpen)) return;
+                try { nearest.PerformReservedAction(this); }
+                finally { nearest.Release(this); }
+                return;
+            }
+            const string animationName = InteractionState;
             int stateHash = Animator.StringToHash("Base Layer." + animationName);
             int triggerHash = Animator.StringToHash(animationName);
             bool triggerFound = false;
@@ -142,6 +191,8 @@ namespace HPlayer
             }
             if (animator.GetCurrentAnimatorStateInfo(0).fullPathHash == stateHash) return;
             if (!nearest.TryReserve(this, wantsOpen)) return;
+            demoReach = nearest is DoorInteractable ? reachLayer : null;
+            if (demoReach) demoReach.SetReaching(true);
             activeDoor = nearest;
             ActiveAnimationName = animationName;
             selectedPoint = pointFound;
@@ -160,6 +211,7 @@ namespace HPlayer
             to.y = from.y;
             Vector3 delta = to - from;
             if (delta.magnitude <= .01f) return false;
+            bool checkLeaf = target is DoorInteractable door && door.SideStepClose && !interactionController.HeldObject;
             if (capsule)
             {
                 Vector3 scale = capsule.transform.lossyScale;
@@ -170,7 +222,11 @@ namespace HPlayer
                     center - Vector3.up * halfSegment, radius, delta.normalized, delta.magnitude, ~0, QueryTriggerInteraction.Ignore))
                 {
                     if (hit.collider.transform.IsChildOf(transform)) continue;
-                    if (target is DoorInteractable && hit.collider.transform.IsChildOf(target.transform)) continue;
+                    if (interactionController.HeldObject &&
+                        hit.collider.transform.IsChildOf(interactionController.HeldObject.transform)) continue;
+                    // Starting flush against a leaf can report a zero-distance overlap while moving away.
+                    if (target is DoorInteractable && hit.collider.transform.IsChildOf(target.transform)
+                        && (!checkLeaf || hit.distance <= .0001f)) continue;
                     if (Vector3.Dot(hit.normal, delta.normalized) < -.01f) return true;
                 }
             }
@@ -179,7 +235,9 @@ namespace HPlayer
                 delta.normalized, delta.magnitude, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (hit.collider.transform.IsChildOf(transform)) continue;
-                if (target is DoorInteractable && hit.collider.transform.IsChildOf(target.transform)) continue;
+                if (interactionController.HeldObject &&
+                    hit.collider.transform.IsChildOf(interactionController.HeldObject.transform)) continue;
+                if (!checkLeaf && target is DoorInteractable && hit.collider.transform.IsChildOf(target.transform)) continue;
                 return true;
             }
             return false;
@@ -192,6 +250,12 @@ namespace HPlayer
             {
                 alignRoutine = null;
                 FinishAction();
+                yield break;
+            }
+            if (demoReach)
+            {
+                yield return demoReach.AlignAndReach(RequestAnimation);
+                alignRoutine = null;
                 yield break;
             }
             Vector3 destination = selectedPoint.position;
@@ -211,19 +275,27 @@ namespace HPlayer
             {
                 start = body.position;
                 rotation = body.rotation;
-                for (float elapsed = 0f; elapsed < alignmentDuration; elapsed += Time.fixedDeltaTime)
+                if (QuickDoor && Vector3.Distance(start, position) <= .04f && Quaternion.Angle(rotation, target) <= 6f)
+                    continue;
+                float duration = QuickDoor ? Mathf.Min(.06f, alignmentDuration) : alignmentDuration;
+                for (float elapsed = 0f; elapsed < duration; elapsed += Time.fixedDeltaTime)
                 {
-                    float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((elapsed + Time.fixedDeltaTime) / alignmentDuration));
+                    float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((elapsed + Time.fixedDeltaTime) / duration));
                     body.MovePosition(Vector3.Lerp(start, position, t));
                     body.MoveRotation(Quaternion.Slerp(rotation, target, t));
                     yield return new WaitForFixedUpdate();
                 }
             }
+            RequestAnimation();
+            alignRoutine = null;
+        }
+
+        private void RequestAnimation()
+        {
             requested = true;
             requestedAt = Time.time;
             animator.ResetTrigger(activeTriggerHash);
             animator.SetTrigger(activeTriggerHash);
-            alignRoutine = null;
         }
 
         public void StateEntered(int stateHash)
@@ -237,6 +309,12 @@ namespace HPlayer
             contactReceived = true;
             if (!activeDoor || !activeDoor.PerformReservedAction(this))
                 Debug.LogWarning("Object contact diterima tetapi aksi objek ditolak.", this);
+            else if ((QuickDoor || demoReach) && !activeDoor.ActiveState)
+            {
+                // IsOpen changes only at the end of the swing. Keep the interaction reserved.
+                walkReleased = true;
+                playerController.SetMovementLocked(false);
+            }
         }
 
         public void StateExited(int stateHash)
@@ -244,8 +322,8 @@ namespace HPlayer
             if (!IsInteractingWithDoor || !entered || stateHash != activeStateHash) return;
             stateExited = true;
             if (!contactReceived)
-                Debug.LogWarning("Animasi pintu selesai tanpa Door_Contact. Periksa event clip.", this);
-            // Tunggu animasi DAN ayunan selesai sebelum membuka kontrol.
+                Debug.LogWarning("Animasi interaksi selesai tanpa Object_Contact. Periksa event clip.", this);
+            // Keep the reservation until both the animation and the swing have finished.
             if (!activeDoor || !activeDoor.IsMoving) FinishAction();
         }
 
@@ -266,10 +344,13 @@ namespace HPlayer
             alignRoutine = null;
             if (activeDoor) activeDoor.Release(this);
             activeDoor = null;
+            if (demoReach) demoReach.SetReaching(false);
+            demoReach = null;
             ActiveAnimationName = null;
             selectedPoint = null;
             if (interactionController) interactionController.ExternalInteractionLocked = false;
-            if (playerController) playerController.SetMovementLocked(false);
+            if (playerController && !walkReleased) playerController.SetMovementLocked(false);
+            walkReleased = false;
             if (animator && animator.runtimeAnimatorController) animator.ResetTrigger(activeTriggerHash);
             entered = requested = stateExited = false;
         }

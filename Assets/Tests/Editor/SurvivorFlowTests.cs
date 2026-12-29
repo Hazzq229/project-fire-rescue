@@ -11,7 +11,8 @@ using Object = UnityEngine.Object;
 
 public class SurvivorFlowTests
 {
-    protected virtual string Scene => "Assets/Scenes/Gameloop_IJUN.unity";
+    protected virtual string Scene => "Assets/Scenes/Gameloop_Demo_IJUN.unity";
+    protected virtual bool SideBySideBadak => true;
     private const BindingFlags InstanceFields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private static readonly Vector3 TestFloor = new Vector3(100f, 20f, 100f);
     private static NavMeshData testNavigation;
@@ -317,6 +318,14 @@ public class SurvivorFlowTests
         var survivors = Object.FindObjectsOfType(victimType).Cast<Component>()
             .Where(subject => subject.GetComponent(RuntimeType("TA.AdaptiveAnimation.SurvivorGripProvider")))
             .Take(2).ToArray();
+        // The demo has one Tupai. The isolated two-carrier fixture needs a second independent actor.
+        if (survivors.Length == 1 && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.StartsWith("Gameloop_Demo"))
+        {
+            var second = Object.Instantiate(survivors[0], TestFloor + Vector3.right * 8f, Quaternion.identity);
+            second.name = "Tupai (test fixture)";
+            survivors = new[] { survivors[0], second };
+            yield return null;
+        }
         Assert.AreEqual(2, survivors.Length, "Both players need a single-player Tupai");
         var players = new[] { GameObject.Find("Player1"), GameObject.Find("Player2") }
             .Select(subject => subject.GetComponent(interactionType)).ToArray();
@@ -546,12 +555,20 @@ public class SurvivorFlowTests
     }
 
     [UnityTest]
-    public IEnumerator BadakRequiresTwoPlayersAndIsSupportedAboveBothHelmets()
+    public IEnumerator BadakRequiresTwoPlayersAndUsesAuthoredSupportPose()
     {
         EditorSceneManager.OpenScene(Scene);
         DisableAmbientFire();
         yield return new EnterPlayMode();
-        yield return ExerciseOverheadCarry();
+        if (SideBySideBadak) yield return ExerciseFallenBadakInRoom(sideBySide: true, dead: false);
+        else yield return ExerciseOverheadCarry();
+    }
+
+    private static GameObject FindActiveBadak()
+    {
+        var badak = GameObject.Find("Badak - Survivor") ?? GameObject.Find("BadakSurvivor");
+        Assert.IsNotNull(badak, "The scene must contain an active Badak");
+        return badak;
     }
 
     private static IEnumerator ExerciseOverheadCarry()
@@ -559,7 +576,7 @@ public class SurvivorFlowTests
         var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
         floor.transform.position = TestFloor - Vector3.up * .25f;
         floor.transform.localScale = new Vector3(40f, .5f, 40f);
-        var victim = GameObject.Find("Badak - Survivor").GetComponent(RuntimeType("VictimAI"));
+        var victim = FindActiveBadak().GetComponent(RuntimeType("VictimAI"));
         var team = victim.GetComponent(RuntimeType("TA.AdaptiveAnimation.CooperativeCarryObject"));
         Assert.IsNotNull(team);
         Assert.AreEqual(1, victim.GetComponents(RuntimeType("HInteractions.Liftable")).Length);
@@ -707,9 +724,11 @@ public class SurvivorFlowTests
         yield return WaitFor(() => Property(actors[1], "HeldObject") == null && IsSafe(victim), 7f, "The final rescuer must deliver Badak");
     }
 
-    private static void AssertTeamSupport(Component[] actors, Component team)
+    private static void AssertTeamSupport(Component[] actors, Component team, bool sideBySide = false)
     {
-        var provider = team.GetComponent(RuntimeType("TA.AdaptiveAnimation.OverheadSurvivorGrip"));
+        var provider = (Behaviour)team.GetComponent(RuntimeType(sideBySide ?
+            "TA.AdaptiveAnimation.SideBySideSurvivorGrip" : "TA.AdaptiveAnimation.OverheadSurvivorGrip"));
+        Assert.IsTrue(provider && provider.isActiveAndEnabled);
         var vectorRef = typeof(Vector3).MakeByRefType();
         var getPoints = provider.GetType().GetMethod("TryGetGripPoints",
             new[] { actors[0].GetType(), vectorRef, vectorRef });
@@ -718,6 +737,12 @@ public class SurvivorFlowTests
             Assert.AreSame(team, Property(actor, "HeldObject"), actor.name + " must keep its support during the transition");
             var grip = actor.GetComponentInChildren(RuntimeType("TA.AdaptiveAnimation.HeldObjectGripController"));
             Assert.Greater((float)Field(grip, "currentWeight").GetValue(grip), .95f, actor.name + " upper-body IK must stay engaged");
+            if (sideBySide)
+            {
+                var carry = actor.GetComponent(RuntimeType("TA.AdaptiveAnimation.SurvivorCarryAnimation"));
+                Assert.IsTrue((bool)Property(carry, "UsesSideBySidePose"), actor.name);
+                Assert.AreSame(provider, Field(grip, "provider").GetValue(grip));
+            }
             object[] args = { actor, Vector3.zero, Vector3.zero };
             Assert.IsTrue((bool)getPoints.Invoke(provider, args), actor.name + " must retain live support points on Badak");
             bool swapped = (bool)Field(grip, "swapHands").GetValue(grip);
@@ -1150,13 +1175,25 @@ public class SurvivorFlowTests
         EditorSceneManager.OpenScene(Scene);
         DisableAmbientFire();
         yield return new EnterPlayMode();
-        yield return ExerciseFallenBadakInRoom();
+        yield return ExerciseFallenBadakInRoom(SideBySideBadak, dead: true);
     }
 
-    private static IEnumerator ExerciseFallenBadakInRoom()
+    private static IEnumerator ExerciseFallenBadakInRoom(bool sideBySide, bool dead)
     {
-        var victim = GameObject.Find("Badak - Survivor").GetComponent(RuntimeType("VictimAI"));
+        // Death normally freezes the round. Isolate body transport and SafeZone credit
+        // from the game-over screen while keeping the authored room intact.
+        var manager = (Behaviour)Object.FindObjectOfType(RuntimeType("GameManager"));
+        Assert.IsNotNull(manager);
+        if (dead) manager.enabled = false;
+        var victim = FindActiveBadak().GetComponent(RuntimeType("VictimAI"));
         var team = victim.GetComponent(RuntimeType("TA.AdaptiveAnimation.CooperativeCarryObject"));
+        if (sideBySide)
+        {
+            var overhead = (Behaviour)victim.GetComponent(RuntimeType("TA.AdaptiveAnimation.OverheadSurvivorGrip"));
+            var motion = (Behaviour)victim.GetComponent(RuntimeType("TA.AdaptiveAnimation.DynamicCarriedNpcMotion"));
+            Assert.IsFalse(overhead && overhead.isActiveAndEnabled, "Only the side support pose should drive Badak");
+            Assert.IsTrue(motion && motion.isActiveAndEnabled, "Badak must use the demo's dynamic carry motion");
+        }
         var actors = new[] { "Player1", "Player2" }.Select(name =>
             GameObject.Find(name).GetComponent(RuntimeType("HPlayer.InteractionController"))).ToArray();
         var body = victim.GetComponent<Rigidbody>();
@@ -1165,8 +1202,15 @@ public class SurvivorFlowTests
         // The fall can choose a direction along the wall. It must stay there
         // despite the pre-existing angular momentum and subsequent pickup.
         Quaternion facing = body.rotation;
-        CreateFire(body.position, Vector3.one, 20f);
-        yield return WaitFor(() => State(victim) == "Dead", 14f, "Fire must reach the fallen Badak at its authored location");
+        var animator = (Animator)Field(victim, "animator").GetValue(victim);
+        if (dead)
+        {
+            var exposure = CreateFire(body.position, Vector3.one, 20f);
+            yield return WaitFor(() => State(victim) == "Dead", 14f, "Fire must reach the fallen Badak at its authored location");
+            // End the exposure before approaching. A hit would force the rescuers to drop the body.
+            exposure.gameObject.SetActive(false);
+        }
+        else yield return WaitFor(() => HasPose(animator, "Collapse") && animator.speed == 0f, 10f, "Badak must finish falling");
         Assert.Less(Quaternion.Angle(facing, body.rotation), 2f, "Badak must not spin during collapse");
         float groundY = body.position.y;
         try
@@ -1177,7 +1221,9 @@ public class SurvivorFlowTests
                 Vector3 center = (Vector3)Property(victim, "PickupCenter");
                 var shape = actor.GetComponent<CapsuleCollider>();
                 float floor = victim.GetComponent<CapsuleCollider>().bounds.min.y;
-                var preferred = victim.transform.forward * (i == 0 ? 1f : -1f);
+                var preferred = (sideBySide ? victim.transform.right : victim.transform.forward) * (i == 0 ? 1f : -1f);
+                // Swap the rescuers' sides for the live rescue.
+                if (!dead) preferred = -preferred;
                 var approach = new[] { 0f, 35f, -35f, 75f, -75f, 110f, -110f, 180f }.Select(angle =>
                 {
                     var point = center + Quaternion.Euler(0f, angle, 0f) * preferred * .85f;
@@ -1203,19 +1249,43 @@ public class SurvivorFlowTests
                     yield return Wait(.5f);
                     Assert.Less(Quaternion.Angle(facing, body.rotation), 2f, "The grounded body must wait without turning");
                     Assert.That(body.position.y, Is.EqualTo(groundY).Within(.06f));
+                    Assert.AreEqual(dead ? "Dead" : "Downed", State(victim));
                 }
             }
             yield return WaitFor(() => Property(team, "State").ToString() == "Carrying", 9f,
-                "The two rescuers must finish the overhead lift beside the room furniture");
+                "The two rescuers must finish the lift beside the room furniture");
+            if (sideBySide)
+                yield return WaitFor(() => Quaternion.Angle(actors[0].transform.rotation, actors[1].transform.rotation) < 15f,
+                    2f, "Both rescuers must face the same direction");
             yield return Wait(.35f);
-            AssertTeamSupport(actors, team);
+            AssertTeamSupport(actors, team, sideBySide);
+            Assert.AreEqual(dead ? "Dead" : "Downed", State(victim));
             var bones = victim.GetComponentInChildren<Animator>().GetComponentsInChildren<Transform>();
             var head = bones.First(bone => bone.name == "spine.006").position;
             var pelvis = bones.First(bone => bone.name == "spine").position;
-            var eyes = (bones.First(bone => bone.name == "EyeClose.L").position +
-                bones.First(bone => bone.name == "EyeClose.R").position) * .5f;
-            Assert.Less(Mathf.Abs((head - pelvis).normalized.y), .5f, "Badak must be carried horizontally");
-            Assert.Greater(eyes.y, head.y, "Badak's face should point upwards");
+            if (sideBySide)
+            {
+                Assert.Greater((head - pelvis).normalized.y, .5f, "Badak must be upright between the rescuers");
+                var sides = actors.Select(a => body.transform.InverseTransformPoint(a.transform.position).x).ToArray();
+                Assert.Less(sides[0] * sides[1], 0f, "Rescuers must stand on opposite sides");
+                Assert.That(body.position.y - groundY,
+                    Is.EqualTo((float)Property(team.GetComponent(RuntimeType("TA.AdaptiveAnimation.SideBySideSurvivorGrip")),
+                        "CarriedRootHeightOffset")).Within(.06f), "Badak must remain between the rescuers at the authored height");
+                var start = body.position;
+                SurvivorCarryKeys("W", "UpArrow");
+                yield return Wait(.5f);
+                SurvivorCarryKeys();
+                Assert.Greater(Vector3.ProjectOnPlane(body.position - start, Vector3.up).magnitude, .12f,
+                    "Badak must move with both rescuers");
+                AssertTeamSupport(actors, team, sideBySide: true);
+            }
+            else
+            {
+                var eyes = (bones.First(bone => bone.name == "EyeClose.L").position +
+                    bones.First(bone => bone.name == "EyeClose.R").position) * .5f;
+                Assert.Less(Mathf.Abs((head - pelvis).normalized.y), .5f, "Badak must be carried horizontally");
+                Assert.Greater(eyes.y, head.y, "Badak's face should point upwards");
+            }
 
             var zone = (Component)Object.FindObjectOfType(RuntimeType("SafeZoneTrigger"));
             zone.transform.position = body.position + Vector3.up * (groundY - body.position.y - .35f);
@@ -1224,12 +1294,20 @@ public class SurvivorFlowTests
             yield return WaitFor(() => Property(actors[0], "HeldObject") == null, 8f, "Player 1 must lower Badak");
             SurvivorCarryKeys();
             yield return Wait(.15f);
+            Assert.AreSame(team, Property(actors[1], "HeldObject"));
+            Assert.IsFalse(IsSafe(victim));
             SurvivorCarryKeys("RightCtrl");
             yield return WaitFor(() => Property(actors[1], "HeldObject") == null, 7f, "Player 2 must release Badak");
             yield return Wait(.4f);
             Assert.IsTrue(zone.GetComponent<Collider>().bounds.Intersects(victim.GetComponent<CapsuleCollider>().bounds));
-            Assert.AreEqual("Dead", State(victim));
-            Assert.IsFalse(IsSafe(victim), "Transporting the body must not award rescue credit");
+            if (dead)
+            {
+                Assert.AreEqual("Dead", State(victim));
+                Assert.IsFalse(IsSafe(victim), "Transporting the body must not award rescue credit");
+                if (sideBySide) Assert.IsTrue(HasPose(animator, "Collapse"));
+            }
+            else yield return WaitFor(() => IsSafe(victim) && State(victim) == "Rescued", 10f,
+                "Downed Badak must recover after both players release in the SafeZone");
         }
         finally { SurvivorCarryKeys(); }
     }

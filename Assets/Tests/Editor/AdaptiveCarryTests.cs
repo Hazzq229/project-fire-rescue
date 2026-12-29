@@ -16,9 +16,15 @@ public class AdaptiveCarryTests
         UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
         var controller = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(
             "Assets/Arts/Character/Mulyono.controller");
-        foreach (var playerName in new[] { "Player1", "Player2" })
+        // The players only exist at runtime. Sample the same two prefab slots as the loop test.
+        var spawner = UnityEngine.Object.FindObjectOfType(T("GameplayPlayerSpawner"));
+        Assert.NotNull(spawner);
+        var players = new[] { ((GameObject[])Get(spawner, "characterPrefabs"))[0],
+            (GameObject)Get(spawner, "player2PrefabOverride") };
+        foreach (var player in players)
         {
-            var player = GameObject.Find(playerName);
+            Assert.NotNull(player);
+            var playerName = player.name;
             var movement = player.GetComponent(T("ThirdPersonPlayerController"));
             float baseSpeed = (float)Prop(movement, "BaseMoveSpeed");
             float referenceSpeed = (float)Get(movement, "_walkAnimationReferenceSpeed");
@@ -31,7 +37,8 @@ public class AdaptiveCarryTests
                 var foot = root.GetComponentsInChildren<Transform>(true).First(t => t.name == "foot.L");
                 var visualRoot = (GameObject)Get(slot, "generatedVisuals");
                 var visualFoot = visualRoot.GetComponentsInChildren<Transform>(true).First(t => t.name == "foot.L");
-                var mirror = clone.GetComponentInChildren(T("TA.AdaptiveAnimation.CharacterModelAnimatorMirror"), true);
+                var mirror = visualRoot.GetComponent(T("TA.AdaptiveAnimation.CharacterModelAnimatorMirror"));
+                Assert.NotNull(mirror);
                 var state = controller.layers.SelectMany(l => l.stateMachine.states)
                     .First(s => s.state.name == "Walking").state;
                 var clip = (AnimationClip)state.motion;
@@ -60,17 +67,35 @@ public class AdaptiveCarryTests
     public void WalkingLoopReturnsToItsStartingPose()
     {
         UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
-        var clone = UnityEngine.Object.Instantiate(GameObject.Find("Player1"));
+        // The demo spawns both players in Awake. Sample their configured prefabs in Edit Mode.
+        var spawner = UnityEngine.Object.FindObjectOfType(T("GameplayPlayerSpawner"));
+        Assert.IsNotNull(spawner);
+        CheckWalkingLoop(((GameObject[])Get(spawner, "characterPrefabs"))[0]);
+        CheckWalkingLoop((GameObject)Get(spawner, "player2PrefabOverride"));
+    }
+
+    private static void CheckWalkingLoop(GameObject prefab)
+    {
+        Assert.IsNotNull(prefab);
+        var clone = UnityEngine.Object.Instantiate(prefab);
         clone.SetActive(false);
         try
         {
             var root = (Transform)Get(clone.GetComponent(T("TA.AdaptiveAnimation.CharacterModelSlot")), "skeletonRoot");
             var bones = root.GetComponentsInChildren<Transform>(true);
-            var clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Arts/Character/Walking.anim");
+            var overrides = clone.GetComponent<Animator>().runtimeAnimatorController as AnimatorOverrideController;
+            Assert.IsNotNull(overrides, prefab.name);
+            var controller = (UnityEditor.Animations.AnimatorController)overrides.runtimeAnimatorController;
+            var walking = controller.layers[0].stateMachine.states.Single(s => s.state.name == "Walking").state;
+            var clip = overrides[(AnimationClip)walking.motion];
+            Assert.IsNotNull(clip, prefab.name + " Walking clip");
             Assert.IsTrue(UnityEditor.AnimationUtility.GetAnimationClipSettings(clip).loopTime);
             clip.SampleAnimation(clone, 0f);
             var startingRotations = bones.Select(b => b.localRotation).ToArray();
             var startingPositions = bones.Select(b => b.localPosition).ToArray();
+            clip.SampleAnimation(clone, clip.length * .5f);
+            Assert.IsTrue(bones.Where((bone, i) => bone.localRotation != startingRotations[i]).Any(),
+                clip.name + " must animate the sampled skeleton");
             clip.SampleAnimation(clone, clip.length);
             for (int i = 0; i < bones.Length; i++)
             {
@@ -157,34 +182,179 @@ public class AdaptiveCarryTests
     }
 
     [UnityTest]
-    public IEnumerator CooperativeRolesPickupGripAndRelease()
+    public IEnumerator DemoTableSteersFromEitherEnd() => CheckIndependentSteering("Demo_CoopTable");
+
+    [UnityTest]
+    public IEnumerator DemoCrateSteersFromEitherEnd() => CheckIndependentSteering("Coop_HeavyCrate");
+
+    static IEnumerator CheckIndependentSteering(string name)
     {
         UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
         yield return new EnterPlayMode();
-        for (float until = Time.realtimeSinceStartup + .3f; Time.realtimeSinceStartup < until;) yield return null;
+        var keyboard = typeof(CooperativeHoseTests).GetMethod("KeyboardState", BindingFlags.Static | BindingFlags.NonPublic);
+        void Keys(params string[] keys) => keyboard.Invoke(null, new object[] { keys });
+        float previous = Time.captureDeltaTime;
+        try
+        {
+            Time.captureDeltaTime = .02f;
+            Keys();
+            for (int i = 0; i < 20; i++) yield return null;
+            var box = GameObject.Find(name);
+            Assert.IsNotNull(box, $"Missing '{name}' in {SceneManager.GetActiveScene().name}");
+            var team = box.GetComponent(T("TA.AdaptiveAnimation.CooperativeCarryObject"));
+            var load = box.GetComponent<Rigidbody>();
+            var bounds = box.GetComponentInChildren<MeshRenderer>().bounds;
+            var collider = box.GetComponent<BoxCollider>().bounds;
+            Assert.That(Vector3.Distance(bounds.center, collider.center), Is.LessThan(.01f));
+            Assert.That(Vector3.Distance(bounds.size, collider.size), Is.LessThan(.02f));
+            var p1 = GameObject.Find("Player1");
+            var p2 = GameObject.Find("Player2");
+            var a = p1.GetComponent<Rigidbody>();
+            var b = p2.GetComponent<Rigidbody>();
+            foreach (var body in new[] { a, b })
+            {
+                var role = Enum.Parse(T("TA.AdaptiveAnimation.CarryRole"), body == a ? "Back" : "Front");
+                var stance = (Vector3)Call(team, "GetStance", role, .68f);
+                Vector3 inward = Vector3.ProjectOnPlane(load.position - stance, Vector3.up).normalized;
+                body.position = stance - inward * .22f;
+                body.rotation = Quaternion.LookRotation(inward);
+                body.velocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+            for (int i = 0; i < 15; i++) yield return null;
+            Keys("F", "RightCtrl");
+            for (int i = 0; i < 3; i++) yield return null;
+            Keys();
+            for (int i = 0; i < 160 && Prop(team, "State").ToString() != "Carrying"; i++) yield return null;
+            foreach (var player in new[] { p1, p2 })
+                Assert.AreSame(team, Prop(player.GetComponent(T("HPlayer.InteractionController")), "HeldObject"), player.name);
+            Assert.AreEqual("Carrying", Prop(team, "State").ToString());
+            for (int i = 0; i < 15; i++) yield return null;
+            float worstWrist = 0f, minMask = 1f;
+            void CheckHands(bool table)
+            {
+                foreach (var player in new[] { p1, p2 })
+                {
+                    var grip = player.GetComponentInChildren(T("TA.AdaptiveAnimation.HeldObjectGripController"));
+                    Assert.That((float)Get(grip, "currentWeight"), Is.GreaterThan(.99f), player.name + " grip weight");
+                    AssertHandContact(player);
+                    var animator = player.GetComponent<Animator>();
+                    minMask = Mathf.Min(minMask, animator.GetLayerWeight(animator.GetLayerIndex("Carry Layer")));
+                    Assert.IsTrue((bool)Prop(player.GetComponent(T("ThirdPersonPlayerController")), "CanPlantWalkingFeet"));
+                    var bones = player.transform.Find("CharacterAppearance").GetComponentsInChildren<Transform>();
+                    foreach (bool left in new[] { true, false })
+                    {
+                        var wrist = bones.First(t => t.name == (left ? "hand.L" : "hand.R"));
+                        var data = Get(Get(grip, left ? "leftArmIK" : "rightArmIK"), "m_Data");
+                        var target = (Transform)Prop(data, "target");
+                        worstWrist = Mathf.Max(worstWrist, Vector3.Distance(wrist.position, target.position));
+                        if (!table) continue;
+                        var local = box.transform.InverseTransformPoint(wrist.position);
+                        Assert.Greater(local.x * Mathf.Sign(local.z) * (left ? 1 : -1), .25f, "Wrist near correct corner");
+                        Assert.Greater(Mathf.Abs(box.transform.InverseTransformPoint(player.transform.position).z)
+                            - box.GetComponent<BoxCollider>().size.z * .5f, .20f, "Clearance at table end");
+                    }
+                }
+            }
+            float spacing = Vector3.Distance(a.position, b.position);
+            foreach (var keys in new[] { new[] { "D" }, new[] { "LeftArrow" },
+                new[] { name == "Demo_CoopTable" ? "W" : "S", "RightArrow" }, new[] { "W", "DownArrow" } })
+            {
+                var start = load.position;
+                var heading = load.rotation;
+                Keys(keys);
+                for (int i = 0; i < 12; i++)
+                {
+                    yield return null;
+                    CheckHands(name == "Demo_CoopTable");
+                }
+                Keys();
+                for (int i = 0; i < 2; i++) yield return null;
+                float distance = Vector3.Distance(start, load.position);
+                float yaw = Quaternion.Angle(heading, load.rotation);
+                Debug.Log($"TEAM {name} {string.Join("+", keys)} travel={distance:F3}m turn={yaw:F1}");
+                if (keys.Length == 2 && keys[1] == "DownArrow")
+                    Assert.That(distance, Is.LessThan(.025f));
+                else
+                    Assert.That(distance, Is.GreaterThan(.08f));
+                if (keys.Length == 2) Assert.That(yaw, Is.GreaterThan(3f));
+                else
+                {
+                    Assert.Greater(distance, .12f, "Either player should be able to lead");
+                    Assert.Less(yaw, 2f, "A straight pull should not spin the load");
+                }
+                Assert.That(Vector3.Distance(a.position, b.position), Is.EqualTo(spacing).Within(.02f));
+                CheckHands(name == "Demo_CoopTable");
+            }
+            Debug.Log($"TEAM {name} wrist={worstWrist:F4}m mask={minMask:F3}");
+            Assert.Less(worstWrist, .04f);
+            Assert.That(minMask, Is.InRange(.63f, .80f));
+        }
+        finally { Keys(); Time.captureDeltaTime = previous; }
+        yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
+    public IEnumerator CooperativeRolesPickupGripAndRelease()
+    {
+        static IEnumerator Wait(float seconds)
+        {
+            for (float end = Time.time + seconds; Time.time < end;) yield return null;
+        }
+
+        UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
+        yield return new EnterPlayMode();
+        yield return Wait(.3f);
         var p1 = GameObject.Find("Player1");
         var p2 = GameObject.Find("Player2");
         var i1 = p1.GetComponent(T("HPlayer.InteractionController"));
         var i2 = p2.GetComponent(T("HPlayer.InteractionController"));
         var box = GameObject.Find("Coop_HeavyCrate");
+        Assert.IsNotNull(box, "The demo must contain an active cooperative crate");
         var coop = box.GetComponent(T("TA.AdaptiveAnimation.CooperativeCarryObject"));
+        // Keep the demo's crate and rigs, with clear travel before the explicit wall test.
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(30f, .4f, 30f);
+        floor.transform.localScale = new Vector3(12f, .2f, 12f);
+        var heavyRb = box.GetComponent<Rigidbody>();
+        heavyRb.position = new Vector3(30f, .71f, 30f);
+        heavyRb.rotation = Quaternion.identity;
+        Physics.SyncTransforms();
+        yield return Wait(.3f);
+
+        // Use the candidate, Animator and Pickup_Grab event path for both role assignments.
+        static IEnumerator GrabFrom(Component actor, Component crate, string role)
+        {
+            var body = actor.GetComponent<Rigidbody>();
+            var side = Enum.Parse(T("TA.AdaptiveAnimation.CarryRole"), role);
+            body.position = (Vector3)Call(crate, "GetStance", side, .68f);
+            var toCrate = crate.GetComponent<Rigidbody>().position - body.position;
+            body.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(toCrate, Vector3.up));
+            body.velocity = Vector3.zero;
+            Physics.SyncTransforms();
+            yield return Wait(.25f);
+            Call(actor, "BeginInteraction");
+            Call(actor, "EndInteraction");
+            Assert.IsTrue((bool)Prop(actor, "IsPickingUp"), actor.name + " must start pickup");
+            for (float end = Time.time + 2f; Prop(actor, "HeldObject") == null && Time.time < end;) yield return null;
+            Assert.AreSame(crate, Prop(actor, "HeldObject"), actor.name + " must acquire the crate via pickup animation");
+            Assert.IsTrue((bool)Prop(actor, "IsPickingUp"), "Grab must attach before pickup exits");
+            Assert.AreEqual(role, Prop(actor, "CurrentCarryRole").ToString());
+        }
+
         var playerInput = Prop(p2.GetComponent(T("HPlayer.LocalPlayerInput")), "PlayerInputComponent");
         Assert.IsNotNull(playerInput, "Player2 must have a PlayerInput component");
         Assert.IsNotNull(Prop(playerInput, "actions"), "Player2 must have input actions assigned");
-        // Go through the actual candidate, Animator state and Pickup_Grab event path.
-        Call(i1, "BeginInteraction");
-        for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until;) yield return null;
-        Assert.AreSame(coop, Prop(i1, "HeldObject"), "Player1 must acquire the crate via pickup animation");
-        Assert.AreEqual("Back", Prop(i1, "CurrentCarryRole").ToString());
+        yield return GrabFrom(i1, coop, "Back");
+        yield return Wait(2f);
         Assert.AreEqual("WaitingForPartner", Prop(coop, "State").ToString());
         Assert.That(((Vector3)Prop(coop, "GroupVelocity")).magnitude, Is.LessThan(.001f));
         Assert.That((float)Prop(coop, "LoadPerPlayerKg"), Is.EqualTo(60f));
-        var heavyRb = box.GetComponent<Rigidbody>();
         Assert.That(Quaternion.Angle(heavyRb.rotation, Quaternion.identity), Is.GreaterThan(5f));
         Assert.That(box.GetComponent<BoxCollider>().bounds.min.y, Is.GreaterThan(.47f), "Unheld end must not penetrate the floor");
         for (float until = Time.time + 1f; Time.time < until;) yield return null;
         var soloGrip = p1.GetComponentInChildren(T("TA.AdaptiveAnimation.HeldObjectGripController"));
-        Debug.Log("Solo grip: " + JsonUtility.ToJson(soloGrip));
+        Debug.Log($"Crate solo back: tilt={heavyRb.rotation.eulerAngles.x:F2} load={Prop(coop, "LoadPerPlayerKg")} kg");
         Capture("Temp/AdaptiveCarrySoloTilt.png");
         Assert.That((float)Get(soloGrip, "currentWeight"), Is.GreaterThan(.99f));
         AssertHandContact(p1);
@@ -207,27 +377,26 @@ public class AdaptiveCarryTests
             Assert.That(heavyRb.position.y, Is.EqualTo(start.y).Within(.01f));
         }
         finally { Physics.simulationMode = soloSimulationMode; }
-        Call(i2, "BeginInteraction");
-        for (float until = Time.time + 3f; !((UnityEngine.Object)Prop(i2, "HeldObject")) && Time.time < until;) yield return null;
-        Assert.IsTrue((bool)Prop(i2, "IsPickingUp"), "Second grab must attach before pickup exits");
+        // The solo movement shifted the free end of the crate.
+        yield return GrabFrom(i2, coop, "Front");
         Assert.That(Quaternion.Angle(heavyRb.rotation, Quaternion.identity), Is.LessThan(.2f), "Box must level on second grab, without waiting for clip exit");
         for (float until = Time.time + 4f; Time.time < until;) yield return null;
         Assert.AreSame(coop, Prop(i2, "HeldObject"), "Player2 must detect the already held crate");
         Assert.AreEqual("Front", Prop(i2, "CurrentCarryRole").ToString());
         Assert.AreEqual("Carrying", Prop(coop, "State").ToString());
         Assert.That((float)Prop(coop, "LoadPerPlayerKg"), Is.EqualTo(30f));
-        Assert.That((float)Prop(coop, "SpeedPenalty"), Is.EqualTo(.35f).Within(.0001f));
+        // Demo_CarryWeightSpeed assigns an 80% movement multiplier at 30 kg per holder.
+        Assert.That((float)Prop(coop, "SpeedPenalty"), Is.EqualTo(.2f).Within(.0001f));
         Assert.That(Quaternion.Angle(heavyRb.rotation, Quaternion.identity), Is.LessThan(.2f));
         Capture("Temp/AdaptiveCarryCooperative.png");
         foreach (var p in new[] { p1, p2 })
         {
             var grip = p.GetComponentInChildren(T("TA.AdaptiveAnimation.HeldObjectGripController"));
-            Debug.Log(p.name + " grip: " + JsonUtility.ToJson(grip));
+            Debug.Log($"{p.name} paired grip: {Get(grip, "currentWeight")} load={Prop(coop, "LoadPerPlayerKg")} kg");
             Assert.That((float)Get(grip, "currentWeight"), Is.GreaterThan(.99f), p.name + " grip must remain reachable");
             Assert.IsEmpty(p.GetComponents<SpringJoint>(), "Cooperative movement must not fight spring joints");
             AssertHandContact(p);
         }
-        Capture("Temp/AdaptiveCarryCooperative.png");
         // World-direction effort must remain correct for opposite-facing character rigs.
         PumpEffort(p1, p2);
         var neutral1 = Chest(p1).rotation;
@@ -286,7 +455,13 @@ public class AdaptiveCarryTests
         }
         finally { Physics.simulationMode = simulationMode; }
         Call(i1, "BeginPlaceDown");
-        Assert.IsTrue((bool)Prop(i1, "IsPlacingDown"));
+        Assert.IsNull(Prop(i1, "HeldObject"));
+        Assert.AreEqual("None", Prop(i1, "CurrentCarryRole").ToString());
+        Assert.AreSame(coop, Prop(i2, "HeldObject"));
+        Assert.AreEqual("WaitingForPartner", Prop(coop, "State").ToString());
+        Assert.AreEqual(60f, Prop(coop, "LoadPerPlayerKg"));
+        yield return Wait(1f);
+        Call(i2, "BeginPlaceDown");
         Assert.IsTrue((bool)Prop(i2, "IsPlacingDown"));
         for (float until = Time.time + 3.5f; Time.time < until;) yield return null;
         Assert.IsNull(Prop(i1, "HeldObject"));
@@ -296,19 +471,24 @@ public class AdaptiveCarryTests
         Assert.AreEqual("Idle", Prop(coop, "State").ToString());
         // Let the released crate settle onto the floor before the next solo lift.
         for (float until = Time.time + 1f; Time.time < until;) yield return null;
-        // Swap sides and pickup order: player number must never determine role.
-        p1.GetComponent<Rigidbody>().position = (Vector3)Call(coop, "GetStance", Enum.Parse(T("TA.AdaptiveAnimation.CarryRole"), "Front"), .68f);
-        p2.GetComponent<Rigidbody>().position = (Vector3)Call(coop, "GetStance", Enum.Parse(T("TA.AdaptiveAnimation.CarryRole"), "Back"), .68f);
-        Physics.SyncTransforms();
-        Call(i1, "PickUpObject", coop);
-        for (float until = Time.time + 2f; Time.time < until;) yield return null;
-        Assert.That(Vector3.Dot(box.GetComponent<Rigidbody>().rotation * Vector3.forward, Vector3.up), Is.GreaterThan(.08f), "Front-first pickup raises the front end");
+        // Keep the waiting player clear of the pivot until the solo lift finishes.
+        p2.GetComponent<Rigidbody>().position = heavyRb.position + Vector3.left * 2f;
+        yield return GrabFrom(i1, coop, "Front");
+        yield return Wait(2f);
+        Assert.That(Vector3.Dot(heavyRb.rotation * Vector3.forward, Vector3.up), Is.GreaterThan(.08f), "Front-first pickup raises the front end");
         AssertHandContact(p1);
-        Call(i2, "PickUpObject", coop);
+        yield return GrabFrom(i2, coop, "Back");
+        yield return Wait(2f);
+        Assert.AreEqual("Carrying", Prop(coop, "State").ToString());
         Assert.AreEqual("Front", Prop(i1, "CurrentCarryRole").ToString());
         Assert.AreEqual("Back", Prop(i2, "CurrentCarryRole").ToString());
+        AssertHandContact(p1);
+        AssertHandContact(p2);
         p2.SetActive(false);
-        Assert.IsNull(Prop(i1, "HeldObject"), "Disabling partner must release both holders");
+        Assert.IsNull(Prop(i2, "HeldObject"));
+        Assert.AreSame(coop, Prop(i1, "HeldObject"), "One player still supports the crate");
+        box.SetActive(false);
+        Assert.IsNull(Prop(i1, "HeldObject"), "Disabling the crate must clear the remaining grip");
         yield return new ExitPlayMode();
     }
 
@@ -408,11 +588,18 @@ public class AdaptiveCarryTests
         var i2 = p2.GetComponent(T("HPlayer.InteractionController"));
         var animator = p1.GetComponent<Animator>();
         var movement = p1.GetComponent(T("ThirdPersonPlayerController"));
-        var placementFloor = GameObject.Find("Floor").GetComponent<Collider>();
-        // Separate from the heavy crate so each placement is tested on clear floor.
-        p1.GetComponent<Rigidbody>().position = new Vector3(5f, .68f, -2.6f);
-        p2.GetComponent<Rigidbody>().position = new Vector3(5f, .68f, -.4f);
+        // The demo now populates the second room with moving NPCs and props.
+        // Use the same clear, level test floor as the grip matrix.
+        var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        ground.transform.position = new Vector3(30f, .4f, 30f);
+        ground.transform.localScale = new Vector3(20f, .2f, 20f);
+        var placementFloor = ground.GetComponent<Collider>();
+        p1.GetComponent<Rigidbody>().position = new Vector3(30f, .68f, 28f);
+        p1.GetComponent<Rigidbody>().rotation = Quaternion.identity;
+        p2.GetComponent<Rigidbody>().position = new Vector3(30f, .68f, 30.2f);
+        p2.GetComponent<Rigidbody>().rotation = Quaternion.Euler(0, 180, 0);
         Physics.SyncTransforms();
+        for (int i = 0; i < 8; i++) yield return null;
         foreach (var name in new[] { "Box_Small (2)", "Box_Medium (2)", "Box_Big (2)" })
         {
             var box = GameObject.Find(name);
@@ -421,8 +608,14 @@ public class AdaptiveCarryTests
             // distant scene object through intervening level geometry.
             var stagedBody = box.GetComponent<Rigidbody>();
             float bottomOffset = box.transform.position.y - box.GetComponent<Collider>().bounds.min.y;
-            stagedBody.position = new Vector3(5f, .51f + bottomOffset, -1.9f);
+            var pickupPosition = new Vector3(30f, .51f + bottomOffset, 28.7f);
+            stagedBody.velocity = Vector3.zero;
+            stagedBody.angularVelocity = Vector3.zero;
+            box.transform.position = pickupPosition;
+            stagedBody.position = pickupPosition;
             Physics.SyncTransforms();
+            for (int i = 0; i < 4; i++) yield return null;
+            Assert.Less(Vector3.Distance(p1.transform.position, box.transform.position), 1.25f, name + " staged nearby");
             Call(i1, "PickUpObject", liftable);
             Assert.AreSame(liftable, Prop(i1, "HeldObject"));
             Transform parent = box.transform.parent;
@@ -469,14 +662,15 @@ public class AdaptiveCarryTests
             Assert.IsNull(Prop(i1, "HeldObject"));
             Assert.IsFalse((bool)Prop(i1, "IsPickingUp"));
             Assert.IsFalse(box.GetComponent<Rigidbody>().isKinematic);
+            Debug.Log($"SOLO place {name} body={stagedBody.position} velocity={stagedBody.velocity} target={Get(i1,"placementTarget")} player={p1.transform.position}");
             Assert.That(new Vector2(box.GetComponent<Rigidbody>().velocity.x, box.GetComponent<Rigidbody>().velocity.z).magnitude,
                 Is.LessThan(.15f), "Placement must not throw");
             Assert.That(box.GetComponent<Collider>().bounds.min.y, Is.InRange(.48f, .55f), "Object should rest on demo floor");
             Call(i2, "PickUpObject", liftable);
             Assert.AreSame(liftable, Prop(i2, "HeldObject"), "Released object is available to other player");
             Call(i2, "ReleaseHeldObject");
-            // Move the tested box away so the next placement has a clear floor.
-            box.GetComponent<Rigidbody>().position += Vector3.left * 4f;
+            // Park each released box separately rather than stacking the test objects.
+            stagedBody.position += Vector3.left * (name.Contains("Small") ? 3f : name.Contains("Medium") ? 5f : 7f);
         }
         var thrown = GameObject.Find("Box_Small (2)").GetComponent(T("HInteractions.Liftable"));
         Call(i1, "PickUpObject", thrown);
@@ -494,8 +688,16 @@ public class AdaptiveCarryTests
         Assert.IsFalse(((Component)cancelled).GetComponent<Rigidbody>().isKinematic);
         Assert.IsFalse((bool)Get(movement, "_movementLocked"));
         ((Behaviour)i1).enabled = true;
-        float walkSpeed = (float)Prop(movement, "BaseMoveSpeed");
+        float walkSpeed = (float)Prop(movement, "UnladenMoveSpeed");
         Assert.That((float)Call(movement, "DesiredMoveSpeed"), Is.EqualTo(walkSpeed).Within(.001f));
+        // Disabling the interaction cancels ownership immediately. Let the interrupted placement
+        // finish blending before starting the independent dash check.
+        for (float until = Time.time + 1.5f; Time.time < until; )
+        {
+            yield return null;
+            if (animator.GetCurrentAnimatorStateInfo(0).IsName("Idle 0") && !animator.IsInTransition(0)) break;
+        }
+        Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("Idle 0"));
         // Drive the dash once, then allow the Animator to enter and leave its pose state.
         ((Behaviour)movement).enabled = false;
         Assert.IsTrue((bool)Call(movement, "TryStartDash"));
@@ -532,13 +734,78 @@ public class AdaptiveCarryTests
     {
         UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
         yield return new EnterPlayMode();
+        yield return CheckMatrix("Player1",new[]{ "Box_Small (2)", "Box_Medium (2)", "Box_Big (2)" });
+        yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
+    public IEnumerator RackContactSecondPlayer()
+    {
+        UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
+        yield return new EnterPlayMode();
+        yield return CheckMatrix("Player2",new[]{ "Box_Big (2)" });
+        yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
+    public IEnumerator RackPlacementOnOpenFloor()
+    {
+        UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
+        yield return new EnterPlayMode();
         var player = GameObject.Find("Player1");
+        var interaction = player.GetComponent(T("HPlayer.InteractionController"));
+        var box = GameObject.Find("Box_Big (2)");
+        var item = box.GetComponent(T("HInteractions.Liftable"));
+        var body = box.GetComponent<Rigidbody>();
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(30f,.4f,30f);
+        floor.transform.localScale = new Vector3(20f,.2f,20f);
+        var ground = floor.GetComponent<Collider>();
+        var shape = box.GetComponent<BoxCollider>();
+        foreach (var go in new[]{player,box})
+        {
+            var pose = go==player ? new Vector3(30,.68f,28) : new Vector3(30,1f,28.7f);
+            go.transform.SetPositionAndRotation(pose,Quaternion.identity);
+            go.GetComponent<Rigidbody>().position=pose;
+            go.GetComponent<Rigidbody>().rotation=Quaternion.identity;
+        }
+        Physics.SyncTransforms();
+        body.position += Vector3.up * (.51f - shape.bounds.min.y);
+        box.transform.position = body.position;
+        Physics.SyncTransforms();
+        Call(interaction,"PickUpObject",item);
+        for(float end=Time.time+1f; Time.time<end;) yield return null;
+        Assert.AreSame(item,Prop(interaction,"HeldObject"));
+        Call(interaction,"BeginPlaceDown");
+        Assert.IsTrue((bool)Prop(interaction,"IsPlacingDown"));
+        float depth = 0;
+        for(float end=Time.time+3.5f; Time.time<end && Prop(interaction,"HeldObject")!=null;)
+        {
+            yield return null;
+            if(Physics.ComputePenetration(shape,shape.transform.position,shape.transform.rotation,
+                ground,ground.transform.position,ground.transform.rotation,out _,out float d))
+                depth=Mathf.Max(depth,d);
+        }
+        Assert.IsNull(Prop(interaction,"HeldObject"));
+        Assert.Less(depth,.008f);
+        for(float end=Time.time+1.5f; Time.time<end;) yield return null;
+        Assert.IsFalse(body.isKinematic);
+        Assert.That(new Vector2(body.velocity.x,body.velocity.z).magnitude,Is.LessThan(.15f));
+        Assert.That(shape.bounds.min.y,Is.InRange(.48f,.55f));
+        Capture("Temp/RackPlaced.png",player);
+        yield return new ExitPlayMode();
+    }
+
+    static IEnumerator CheckMatrix(string playerName, string[] objects)
+    {
+        var player = GameObject.Find(playerName);
+        var rows = new System.Collections.Generic.List<string>{"actor,box,kg,frame,tipL_m,tipR_m,visualL_m,visualR_m,weight"};
         var interaction = player.GetComponent(T("HPlayer.InteractionController"));
         var lean = player.GetComponent(T("TA.AdaptiveAnimation.HeldObjectBodyLeanController"));
         var grip = player.GetComponentInChildren(T("TA.AdaptiveAnimation.HeldObjectGripController"));
         var manager = player.GetComponent(T("TA.AdaptiveAnimation.AdaptiveAnimationManager")) as Behaviour;
-        Assert.IsNotNull(manager, "AdaptiveAnimation_Demo now activates AdaptiveAnimationManager on Player1");
-        Assert.IsTrue(manager.isActiveAndEnabled, "Player1 AdaptiveAnimationManager must be active");
+        Assert.IsNotNull(manager, "AdaptiveAnimation_Demo now activates AdaptiveAnimationManager on " + playerName);
+        Assert.IsTrue(manager.isActiveAndEnabled, playerName + " AdaptiveAnimationManager must be active");
         var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
         floor.name = "CarryContactMatrixFloor";
         floor.transform.position = new Vector3(30f, .4f, 30f);
@@ -549,7 +816,7 @@ public class AdaptiveCarryTests
         Physics.SyncTransforms();
         var weights = new[] { 10f, 30f, 50f, 100f };
         var angles = new[] { 8f, 16f, 24f, 24f };
-        foreach (string name in new[] { "Box_Small (2)", "Box_Medium (2)", "Box_Big (2)" })
+        foreach (string name in objects)
         {
             var box = GameObject.Find(name);
             var liftable = box.GetComponent(T("HInteractions.Liftable"));
@@ -585,7 +852,9 @@ public class AdaptiveCarryTests
                 for (int frame = 0; frame < 10; frame++)
                 {
                     yield return null;
-                    Assert.That((float)Get(grip, "currentWeight"), Is.GreaterThan(.99f), scenario + " IK must remain engaged");
+                    Assert.That((float)Get(grip, "currentWeight"), Is.GreaterThan(.99f), scenario + " IK must remain engaged. " +
+                        $"Status={Get(grip, "status")}, left={Get(grip, "leftDistance")}/{Get(grip, "leftMaximumReach")}, " +
+                        $"right={Get(grip, "rightDistance")}/{Get(grip, "rightMaximumReach")}, object={player.transform.InverseTransformPoint(box.transform.position)}");
                     var points = new object[] { interaction, Vector3.zero, Vector3.zero };
                     var method = provider.GetType().GetMethod("TryGetGripPoints", new[] {
                         T("HPlayer.InteractionController"), typeof(Vector3).MakeByRefType(), typeof(Vector3).MakeByRefType() });
@@ -598,7 +867,15 @@ public class AdaptiveCarryTests
                     Assert.That(Vector3.Distance(((Transform)Prop(right, "tip")).position, (Vector3)points[swap ? 1 : 2]),
                         Is.LessThan(.035f), scenario + " right hand to object contact");
                     var visuals = (GameObject)Get(player.GetComponent(T("TA.AdaptiveAnimation.CharacterModelSlot")), "generatedVisuals");
-                    foreach (var bone in visuals.GetComponentsInChildren<Transform>())
+                    var visible = visuals.GetComponentsInChildren<Transform>();
+                    var targetL = (Vector3)points[swap ? 2 : 1];
+                    var targetR = (Vector3)points[swap ? 1 : 2];
+                    var errorL = Vector3.Distance(visible.Single(b=>b.name=="hand.L").position,targetL);
+                    var errorR = Vector3.Distance(visible.Single(b=>b.name=="hand.R").position,targetR);
+                    var tipL = Vector3.Distance(((Transform)Prop(left,"tip")).position,targetL);
+                    var tipR = Vector3.Distance(((Transform)Prop(right,"tip")).position,targetR);
+                    rows.Add(FormattableString.Invariant($"{playerName},{name},{weights[i]},{Time.frameCount},{tipL:R},{tipR:R},{errorL:R},{errorR:R},{Get(grip,"currentWeight")}"));
+                    foreach (var bone in visible)
                     {
                         if (bone.name == "hand.L") Assert.That(Vector3.Distance(bone.position, (Vector3)points[swap ? 2 : 1]), Is.LessThan(.04f), scenario + " visible left hand contact");
                         if (bone.name == "hand.R") Assert.That(Vector3.Distance(bone.position, (Vector3)points[swap ? 1 : 2]), Is.LessThan(.04f), scenario + " visible right hand contact");
@@ -607,7 +884,7 @@ public class AdaptiveCarryTests
                     AssertGripOnVisibleBounds(box, (Vector3)points[1], scenario + " left grip surface");
                     AssertGripOnVisibleBounds(box, (Vector3)points[2], scenario + " right grip surface");
                 }
-                Capture("Temp/CarryContact_" + box.name.Replace(' ', '_') + "_" + weights[i] + "kg.png", player);
+                Capture("Temp/CarryContact_" + (playerName=="Player1"?"":"P2_") + box.name.Replace(' ', '_') + "_" + weights[i] + "kg.png", player);
                 // Measure the evaluated chest against the same carry animation with only its lean rig disabled.
                 // This proves visible backward rotation instead of merely trusting the requested angle.
                 var constraint = Get(lean, "bodyLean");
@@ -631,7 +908,7 @@ public class AdaptiveCarryTests
             Assert.That((float)Get(grip, "currentWeight"), Is.LessThan(.01f), "Released grip must fade out");
             box.GetComponent<Rigidbody>().position += Vector3.left * 4f;
         }
-        yield return new ExitPlayMode();
+        System.IO.File.WriteAllLines("Temp/Matrix_"+playerName+".csv",rows);
     }
 
     static void AssertVisibleCarryClearance(GameObject player, GameObject item, string scenario)
@@ -644,13 +921,17 @@ public class AdaptiveCarryTests
         Transform torso = bones.First(b => b.name == "spine.003");
         Transform pelvis = bones.First(b => b.name == "spine.001");
         Transform head = bones.First(b => b.name == "spine.006");
-        Transform headEnd = bones.First(b => b.name == "spine.006_end");
+        Transform headEnd = bones.FirstOrDefault(b => b.name == "spine.006_end");
+        // The cat visual has no terminal marker. Use the driver head length and visual head axis.
+        Vector3 end = headEnd ? headEnd.position : head.position + head.up *
+            player.GetComponentsInChildren<Transform>().Where(b => b.name == "spine.006_end" &&
+                !b.IsChildOf(visuals.transform)).Select(b => Vector3.Distance(b.position, b.parent.position)).First();
         var clearance = provider.GetType().GetMethod("GetSurfaceClearance");
         int proxyIndex = 0;
         foreach (var proxy in new[] {
             new { point = torso.position, radius = .08f },
             new { point = pelvis.position, radius = .14f },
-            new { point = Vector3.Lerp(head.position, headEnd.position, .4f), radius = .35f } })
+            new { point = Vector3.Lerp(head.position, end, .4f), radius = .35f } })
             Assert.That(((Vector3)clearance.Invoke(provider, new object[] { proxy.point, proxy.radius, Vector3.zero })).magnitude,
                 Is.LessThan(.015f), scenario + " visible body/head clearance proxy " + proxyIndex++);
     }
@@ -724,6 +1005,159 @@ public class AdaptiveCarryTests
     }
 
     [UnityTest]
+    public IEnumerator BothDemoPlayersWalkAndTurnAtSoloPickup()
+    {
+        UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
+        yield return new EnterPlayMode();
+        var keyboard = typeof(CooperativeHoseTests).GetMethod("KeyboardState",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        void Keys(params string[] keys) => keyboard.Invoke(null, new object[] { keys });
+        float previous = Time.captureDeltaTime;
+        try
+        {
+            Time.captureDeltaTime = 1f / 60;
+            Keys();
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = new Vector3(30f, .4f, 30f);
+            floor.transform.localScale = new Vector3(20f, .2f, 20f);
+            foreach (bool first in new[] { true, false })
+            {
+                var player = GameObject.Find(first ? "Player1" : "Player2");
+                var body = player.GetComponent<Rigidbody>();
+                var animator = player.GetComponent<Animator>();
+                var mover = player.GetComponent(T("ThirdPersonPlayerController"));
+                var actor = player.GetComponent(T("HPlayer.InteractionController"));
+                var box = GameObject.Find(first ? "Box_Medium (2)" : "Box_Small (2)");
+                var item = box.GetComponent(T("HInteractions.Liftable"));
+                var load = box.GetComponent(T("TA.AdaptiveAnimation.CarryAnimationLoad"));
+                Set(load, "weightKg", 20f);
+                var origin = new Vector3(first ? 26f : 34f, .68f, 28f);
+                body.position = origin;
+                body.rotation = Quaternion.identity;
+                var boxBody = box.GetComponent<Rigidbody>();
+                float bottom = box.transform.position.y - box.GetComponent<Collider>().bounds.min.y;
+                boxBody.position = new Vector3(origin.x, .51f + bottom, origin.z + .65f);
+                Physics.SyncTransforms();
+                for (int i = 0; i < 20; i++) yield return null;
+
+                string forward = first ? "W" : "UpArrow";
+                float start = Time.time;
+                Keys(first ? "F" : "RightCtrl", forward);
+                for (int i = 0; i < 60 && Prop(actor, "HeldObject") == null; i++)
+                {
+                    yield return null;
+                    if (i == 3) Keys(forward);
+                }
+                float contact = Time.time;
+                Assert.AreSame(item, Prop(actor, "HeldObject"), player.name + " grab");
+                Assert.IsFalse((bool)Get(mover, "_movementLocked"));
+                Vector3 gripPosition = body.position;
+                float step = -1f;
+                for (int i = 0; i < 32; i++)
+                {
+                    yield return null;
+                    if (step < 0f && Vector3.ProjectOnPlane(body.position - gripPosition, Vector3.up).magnitude > .001f)
+                        step = Time.time - contact;
+                }
+                float speed = Vector3.ProjectOnPlane(body.velocity, Vector3.up).magnitude;
+                Debug.Log($"SOLO {player.name} grab={contact-start:F3} step={step:F3} speed={speed:F3} gait={animator.GetFloat("LocomotionRate"):F3}");
+                Assert.That(contact - start, Is.InRange(.19f, .27f));
+                Assert.That(step, Is.InRange(0f, .051f));
+                Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("Walking"));
+                Assert.That(speed, Is.EqualTo((float)Prop(mover, "BaseMoveSpeed") * .88f * 1.18f).Within(.025f));
+                AssertHandContact(player);
+                var appearance = player.transform.Find("CharacterAppearance");
+                var shoe = appearance.GetComponentsInChildren<SkinnedMeshRenderer>()
+                    .First(r => r.enabled && (r.name == "Sepatu" || r.name.EndsWith("| Sepatu")));
+                var torso = appearance.GetComponentsInChildren<Transform>().First(t => t.name == "spine.003");
+                var initialChest = torso.localRotation;
+                var hands = appearance.GetComponentsInChildren<Transform>().Where(x => x.name == "hand.L" || x.name == "hand.R").OrderBy(x => x.name).ToArray();
+                var grip = player.GetComponentInChildren(T("TA.AdaptiveAnimation.HeldObjectGripController"));
+                var left = (Transform)Prop(Get(Get(grip,"leftArmIK"),"m_Data"),"target");
+                var right = (Transform)Prop(Get(Get(grip,"rightArmIK"),"m_Data"),"target");
+                float handGap = 0f;
+                float chestArc = 0f, high = -1f, low = 1f, peakSlide = 0f;
+                int supported = 0;
+                Vector3[] last = null;
+                var samples = new System.Collections.Generic.List<float>();
+                var mesh = new Mesh();
+                void MeasureFeet()
+                {
+                    handGap = Mathf.Max(handGap, Mathf.Max(Vector3.Distance(hands[0].position, left.position),
+                        Vector3.Distance(hands[1].position, right.position)));
+                    shoe.BakeMesh(mesh, true);
+                    var vertices = mesh.vertices;
+                    float bottom = float.PositiveInfinity;
+                    samples.Clear();
+                    for (int v = 0; v < vertices.Length; v++)
+                    {
+                        var p = shoe.transform.TransformPoint(vertices[v]);
+                        bottom = Mathf.Min(bottom, p.y);
+                        if (last != null && p.y <= .524f && last[v].y <= .524f)
+                            samples.Add(Vector3.ProjectOnPlane(p - last[v], Vector3.up).magnitude);
+                        vertices[v] = p;
+                    }
+                    last = vertices;
+                    high = Mathf.Max(high, bottom - .5f);
+                    low = Mathf.Min(low, bottom - .5f);
+                    if (samples.Count < 6) return;
+                    supported++;
+                    samples.Sort();
+                    peakSlide = Mathf.Max(peakSlide, samples[samples.Count / 2]);
+                }
+                for (int i = 0; i < 42; i++)
+                {
+                    yield return null;
+                    MeasureFeet();
+                    chestArc = Mathf.Max(chestArc, Quaternion.Angle(initialChest, torso.localRotation));
+                    AssertHandContact(player);
+                }
+                Debug.Log($"SOLO straight {player.name} contact={supported}/41 range={low:F4}..{high:F4} slip={peakSlide:F4} chest={chestArc:F2} mask={animator.GetLayerWeight(animator.GetLayerIndex("Carry Layer")):F2}");
+                Capture("Temp/SoloStride" + player.name + ".png",player);
+                Assert.GreaterOrEqual(supported, 38, "Repeated straight support");
+                Assert.Less(peakSlide, .012f, "Straight shoe movement during support");
+                Assert.That(chestArc, Is.InRange(.8f, 10f), "Running motion should remain visible through the hold");
+                Assert.That(low, Is.GreaterThan(-.012f), "Straight foot penetration");
+                Assert.Less(high, .022f, "Straight foot support");
+                supported = 0; high = -1f; low = 1f; peakSlide = 0f;
+                Quaternion before = body.rotation;
+                Keys(first ? "D" : "RightArrow");
+                float bank = 0f;
+                for (int i = 0; i < 28; i++)
+                {
+                    yield return null;
+                    MeasureFeet();
+                    bank = Mathf.Max(bank, Mathf.Abs(((Vector2)Prop(mover, "WalkBodyLean")).y));
+                    if (i == 7) Capture("Temp/SoloTurn" + player.name + ".png", player);
+                    AssertHandContact(player);
+                }
+                Keys();
+                UnityEngine.Object.Destroy(mesh);
+                Debug.Log($"SOLO pivot {player.name} handGap={handGap:F4} contact={supported}/28 range={low:F4}..{high:F4} slip={peakSlide:F4}");
+                Debug.Log($"SOLO {player.name} turn={Quaternion.Angle(before,body.rotation):F1} bank={bank:F2}");
+                Assert.GreaterOrEqual(supported, 23, "Repeated turning support");
+                Assert.Less(high, .025f, "Both shoes left the ground during turn");
+                Assert.Greater(low, -.015f, "Turning foot penetration");
+                Assert.Less(peakSlide, .035f, "Pivot shoe movement during support");
+                AssertVisibleCarryClearance(player, box, "moving solo");
+                Assert.That(handGap, Is.LessThan(.04f), "Visible wrist to grip");
+                Assert.That(bank, Is.InRange(.1f, 3.01f));
+                Assert.That(Quaternion.Angle(before, body.rotation), Is.InRange(75f, 105f));
+                Assert.AreSame(item, Prop(actor, "HeldObject"));
+                for (int i = 0; i < 20; i++) yield return null;
+                Assert.IsFalse(animator.GetBool("isWalking"));
+                Assert.That(animator.GetLayerWeight(animator.GetLayerIndex("Carry Layer")), Is.EqualTo(1f).Within(.01f));
+                Call(actor, "BeginPlaceDown");
+                Assert.That(animator.GetFloat("PickupRate"), Is.EqualTo(1f));
+                for (int i = 0; i < 90 && (bool)Prop(actor, "IsPickingUp"); i++) yield return null;
+                Assert.IsNull(Prop(actor, "HeldObject"));
+            }
+        }
+        finally { Keys(); Time.captureDeltaTime = previous; }
+        yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
     public IEnumerator SingleCarryWeightAndRelease()
     {
         UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/AdaptiveAnimation_Demo.unity");
@@ -738,16 +1172,17 @@ public class AdaptiveCarryTests
         Assert.AreSame(liftable, interaction.GetType().GetProperty("HeldObject").GetValue(interaction));
         Assert.IsFalse((bool)Call(movement, "TryStartDash"), "Carrying an object blocks dash");
         var weights = new[] { 10f, 20f, 30f, 50f };
-        var multipliers = new[] { .85f, .75f, .65f, .4f };
+        // Demo_CarryWeightSpeed values at 10, 20 (interpolated), 30 and 50 kg.
+        var multipliers = new[] { .96f, .88f, .8f, .42f };
         for (int i = 0; i < weights.Length; i++)
         {
             Set(load, "weightKg", weights[i]);
             Call(interaction, "FixedUpdate");
             Assert.That((float)Get(movement, "_speedModifier"), Is.EqualTo(multipliers[i]).Within(.0001f));
             Assert.That((float)Call(movement, "DesiredMoveSpeed"),
-                Is.EqualTo((float)Prop(movement, "BaseMoveSpeed") * multipliers[i]).Within(.0001f), "Carrying uses the weight penalty");
+                Is.EqualTo((float)Prop(movement, "BaseMoveSpeed") * 1.18f * multipliers[i]).Within(.0001f), "Demo solo pace retains the weight penalty");
             Debug.Log("CARRY TEST: " + weights[i] + "kg -> " +
-                ((float)Get(movement, "_moveSpeed") * multipliers[i]) + " units/s commanded");
+                Call(movement, "DesiredMoveSpeed") + " units/s commanded");
         }
         Call(interaction, "ReleaseHeldObject");
         Assert.IsNull(interaction.GetType().GetProperty("HeldObject").GetValue(interaction));

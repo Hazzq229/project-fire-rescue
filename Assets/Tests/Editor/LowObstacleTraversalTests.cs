@@ -12,7 +12,7 @@ using Object = UnityEngine.Object;
 
 public class LowObstacleTraversalTests
 {
-    protected virtual string Scene => "Assets/Scenes/Gameloop_IJUN.unity";
+    protected virtual string Scene => "Assets/Scenes/Gameloop_Demo_IJUN.unity";
     const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     static NavMeshData navigation;
     static NavMeshDataInstance navInstance;

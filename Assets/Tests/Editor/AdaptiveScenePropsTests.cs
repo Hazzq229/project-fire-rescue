@@ -106,7 +106,7 @@ public class AdaptiveScenePropsTests
                 prop.name, P(prop, "Category"), P(prop, "RequiresTwoPlayers"), dimensions.x, dimensions.y, dimensions.z));
             if (prop.name == "Carry_Props_Book_01") book = prop;
             if (prop.name == "Carry_Props_Computer_01") computer = prop;
-            if (prop.name == "Carry_Props_Table_01") table = prop;
+            if (prop.name == "Carry_Props_Table_05") table = prop;
         }
         Assert.NotNull(book); Assert.NotNull(computer); Assert.NotNull(table);
         System.IO.File.WriteAllLines("Temp/AdaptiveSceneProps-inventory.csv", inventory);

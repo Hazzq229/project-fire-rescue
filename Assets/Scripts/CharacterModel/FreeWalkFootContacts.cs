@@ -11,7 +11,6 @@ namespace TA.AdaptiveAnimation
         private const float SupportFraction = .52f;
         private const float SoleToAnkle = .075f;
         private const float StanceDrop = .115f;
-        private const float PivotLandingRadius = .07f;
         private const float MaxPivotDrop = .075f;
         private const float SwingLift = .05f;
         private const float GroundBlendSeconds = .16f;
@@ -24,7 +23,7 @@ namespace TA.AdaptiveAnimation
         private sealed class Leg
         {
             public Transform thigh, shin, ankle, toe;
-            public Vector3 restOffset, hipOffset;
+            public Vector3 restOffset, hipOffset, thighHome;
             public Quaternion restShoe, restToe;
             public Quaternion restThigh, restShin;
             public Pose planted, landing, shown, settleFrom;
@@ -36,13 +35,17 @@ namespace TA.AdaptiveAnimation
         private readonly Transform visual;
         private readonly Vector3 visualRest;
         private readonly Leg[] legs;
-        private bool calibrated, active, wasWalking, pivoting;
+        private bool calibrated, active, wasWalking, pivoting, loweredLegs;
         private float phase, weight, lastYaw, extraDrop, idleDrop, visualDrop;
         private float strideLength = StrideLength;
         private float soleToAnkle = SoleToAnkle;
+        private CapsuleCollider carrier;
         private float groundBlend, stanceBlend, stanceVelocity, firstStep, settle;
         private int closingLeg;
         private Vector3 lastRoot;
+
+        public float StridePhase => phase;
+        public float StrideWeight => active && wasWalking ? weight * Mathf.SmoothStep(0f, 1f, firstStep) : 0f;
 
         public FreeWalkFootContacts(Transform visual, CharacterModelAnimatorMirror.BonePair[] pairs)
         {
@@ -59,8 +62,17 @@ namespace TA.AdaptiveAnimation
         private static Transform FindBone(CharacterModelAnimatorMirror.BonePair[] pairs, string name) =>
             Array.Find(pairs, p => p.target && p.target.name == name).target;
 
+        private void RestoreLegOrigins()
+        {
+            if (!loweredLegs) return;
+            foreach (var leg in legs)
+                if (leg.thigh) leg.thigh.localPosition = leg.thighHome;
+            loweredLegs = false;
+        }
+
         public void Reset()
         {
+            RestoreLegOrigins();
             if (active && visual) visual.localPosition = visualRest;
             active = wasWalking = pivoting = false;
             weight = groundBlend = stanceBlend = stanceVelocity = extraDrop = visualDrop = 0f;
@@ -70,6 +82,7 @@ namespace TA.AdaptiveAnimation
 
         public void Apply(ThirdPersonPlayerController mover, Animator animator)
         {
+            RestoreLegOrigins();
             if (!legs[0].IsValid || !legs[1].IsValid)
             {
                 Reset();
@@ -82,13 +95,20 @@ namespace TA.AdaptiveAnimation
             }
 
             Transform actor = mover.transform;
-            float ankleHeight = actor.position.y - mover.FreeWalkFloorOffset + soleToAnkle;
+            float ground = actor.position.y - mover.FreeWalkFloorOffset;
+            if (mover.UseColliderFloor)
+            {
+                // The demo walks on the collider plane, without the raised gameplay tiles.
+                if (!carrier) carrier = mover.GetComponent<CapsuleCollider>();
+                if (carrier) ground = carrier.bounds.min.y;
+            }
+            float ankleHeight = ground + soleToAnkle;
             if (!calibrated)
             {
                 // Sample the mirrored idle pose once. Rest axes differ between rigs.
                 if (animator.GetCurrentAnimatorStateInfo(0).shortNameHash != Idle || animator.IsInTransition(0)) return;
                 CalibrateSole();
-                ankleHeight = actor.position.y - mover.FreeWalkFloorOffset + soleToAnkle;
+                ankleHeight = ground + soleToAnkle;
                 foreach (var leg in legs)
                 {
                     idleDrop = Mathf.Max(idleDrop, leg.ankle.position.y - ankleHeight + .008f);
@@ -168,10 +188,16 @@ namespace TA.AdaptiveAnimation
             // on model width and combines vectorially with root translation.
             float distance = HipTravel(actor, travel, yawDelta);
             pivoting = walking && (mover.IsReversingFreeWalk ||
-                pivoting && Mathf.Abs(yawDelta) > 45f * Time.deltaTime);
+                Mathf.Abs(yawDelta) > (pivoting ? 45f : 180f) * Time.deltaTime);
             // Tight pivots need short placement steps; straight travel uses the
             // longer stride calibrated to the authored running cadence.
-            strideLength = pivoting ? .36f : StrideLength;
+            strideLength = pivoting ? (mover.UsesCarryGait ? .30f : .36f) : StrideLength;
+            if (!pivoting && mover.TeamCarryGait)
+            {
+                // Facing the load leaves less room to step sideways without crossing the boots.
+                float lateral = Mathf.Abs(Vector3.Dot(actor.right, mover.LocomotionVelocity.normalized));
+                strideLength = Mathf.Lerp(StrideLength, .42f, lateral);
+            }
             Pose left, right;
             if (walking)
             {
@@ -195,6 +221,9 @@ namespace TA.AdaptiveAnimation
             if (walking || stanceBlend < 1f)
             {
                 float horizon = walking && Time.deltaTime > 0f ? .06f / Time.deltaTime : 0f;
+                // Don't lower the hips for travel that happens after the pivot foot lifts.
+                if (pivoting && distance > .0001f)
+                    horizon = Mathf.Min(horizon, (SupportFraction - Mathf.Repeat(phase, .5f)) * strideLength / distance);
                 float leftDrop = DropToReachSupport(legs[0], walking, HipDisplacement(actor, travel, yawDelta, legs[0]) * horizon);
                 float rightDrop = DropToReachSupport(legs[1], walking, HipDisplacement(actor, travel, yawDelta, legs[1]) * horizon);
                 if (walking) supportDrop = Mathf.Min(leftDrop, rightDrop);
@@ -215,6 +244,30 @@ namespace TA.AdaptiveAnimation
             SetVisualDrop(visualDrop);
             ApplyLeg(legs[0], left, actor.forward);
             ApplyLeg(legs[1], right, actor.forward);
+
+            if (mover.UsesCarryGait)
+            {
+                // Keep the calibrated shoulders and face at grip height. Only the visual legs
+                // need the ground correction; the physics body and rig targets stay in place.
+                visual.localPosition = visualRest;
+                OffsetCarryLeg(legs[0], left);
+                OffsetCarryLeg(legs[1], right);
+                loweredLegs = true;
+            }
+        }
+
+        private void OffsetCarryLeg(Leg leg, Pose goal)
+        {
+            // A tight pivot can outrun the smoothed stance adjustment for a few frames.
+            // Absorb the remaining reach at the hip under the coat without stretching the shoe.
+            var correction = goal.position - leg.shown.position;
+            // Preserve the ground height if a turning shoe is also reaching sideways.
+            float vertical = Mathf.Clamp(correction.y, -.065f, .065f);
+            correction = Vector3.ClampMagnitude(Vector3.ProjectOnPlane(correction, Vector3.up), .055f);
+            correction = (correction + Vector3.up * vertical) * weight;
+            leg.thighHome = leg.thigh.localPosition;
+            leg.thigh.position += correction - Vector3.up * visualDrop;
+            leg.shown.position = leg.ankle.position;
         }
 
         private void ReleaseIdleHeight(ThirdPersonPlayerController mover)
@@ -319,13 +372,6 @@ namespace TA.AdaptiveAnimation
             return discriminant < 0f ? float.PositiveInfinity : (-b - Mathf.Sqrt(discriminant)) / (2f * a);
         }
 
-        private static void KeepPivotLandingNearHip(Leg leg)
-        {
-            Vector3 hip = leg.thigh.position;
-            hip.y = leg.landing.position.y;
-            leg.landing.position = hip + Vector3.ClampMagnitude(leg.landing.position - hip, PivotLandingRadius);
-        }
-
         private static Pose LandingPose(Transform actor, Leg leg, float height, Vector3 lead)
         {
             Vector3 position = actor.TransformPoint(leg.restOffset) + lead;
@@ -347,12 +393,23 @@ namespace TA.AdaptiveAnimation
                 if (!leg.swinging || t < .65f)
                 {
                     float left = (1f - cycle) * strideLength;
-                    Vector3 lead = direction * (left + strideLength * SupportFraction * .5f);
+                    float advance = left + strideLength * SupportFraction * .5f;
                     Quaternion turn = Quaternion.AngleAxis(Mathf.Clamp(yawPerMeter * left, -25f, 25f), Vector3.up);
-                    leg.landing = LandingPose(actor, leg, height, lead);
-                    leg.landing.position += (turn * (actor.rotation * leg.restOffset)) - actor.rotation * leg.restOffset;
+                    leg.landing = LandingPose(actor, leg, height, direction * advance);
                     leg.landing.rotation = turn * leg.landing.rotation;
-                    if (pivoting) KeepPivotLandingNearHip(leg);
+                    if (pivoting)
+                    {
+                        // Center the stance on this hip's arc, including the outside leg's longer path.
+                        Vector3 offset = actor.TransformVector(leg.hipOffset);
+                        Quaternion arc = Quaternion.AngleAxis(yawPerMeter * advance, Vector3.up);
+                        Vector3 center = leg.thigh.position + direction * advance + (arc * offset - offset);
+                        leg.landing.position = new Vector3(center.x, height, center.z);
+                    }
+                    else
+                    {
+                        Vector3 offset = actor.rotation * leg.restOffset;
+                        leg.landing.position += turn * offset - offset;
+                    }
                 }
                 float launch = Mathf.SmoothStep(0f, 1f, firstStep);
                 // Complete forward travel while the shoe is still raised, then

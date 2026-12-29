@@ -229,11 +229,13 @@ public class AdaptiveInteractionContextTests
     [UnityTest]
     public IEnumerator TableContextSplitsLoadByOwnershipAndClearsAfterPlacement()
     {
-        EditorSceneManager.OpenScene(Scene); yield return new EnterPlayMode(); yield return Ready();
+        GameloopCarryMotionTests.OpenTableMotionScene();
+        yield return new EnterPlayMode();
+        yield return Ready();
         TestFloor();
         var p1 = GameObject.Find("Player1"); var p2 = GameObject.Find("Player2");
         var a = Actor(p1); var b = Actor(p2); var m1 = Manager(p1); var m2 = Manager(p2);
-        var table = GameObject.Find("Carry_Props_Table_01"); var team = C(table, Prefix + "CooperativeCarryObject");
+        var table = GameObject.Find("Carry_Props_Table_05"); var team = C(table, Prefix + "CooperativeCarryObject");
         var load = C(table, Prefix + "CarryAnimationLoad"); Call(load, "Configure", 60f);
         Position(table, new Vector3(30f, .75f, 30f), Quaternion.identity);
         var roleType = T(Prefix + "CarryRole");
@@ -247,6 +249,7 @@ public class AdaptiveInteractionContextTests
         Assert.That((float)P(Context(m2), "EffectiveWeightKg"), Is.EqualTo(60f).Within(.001f));
         Empty(m1);
         Call(a, "PickUpObject", team);
+        Assert.AreSame(team, P(a, "HeldObject"));
         for (float until = Time.time + 4f; P(team, "State").ToString() != "Carrying" && Time.time < until;) yield return null;
         Assert.AreEqual("Carrying", P(team, "State").ToString());
         yield return Wait(1.5f);
@@ -335,7 +338,7 @@ public class AdaptiveInteractionContextTests
         Assert.Less(Vector3.Distance(adaptedLamp.GetComponent<BoxCollider>().size, (Vector3)P(context, "ObjectSize")), .001f);
         Assert.AreEqual(P(C(adaptedLamp.gameObject, Prefix + "CarryAnimationLoad"), "WeightKg"), P(context, "ObjectWeightKg"),
             "The switch must read the same adapted metadata as carrying the lamp");
-        Assert.AreEqual("Base Layer.DoorPush", P(Result(manager), "BaseAnimationState"));
+        Assert.AreEqual("Base Layer.ObjectInteraction", P(Result(manager), "BaseAnimationState"));
         for (float until = Time.time + 10f; (bool)P(controller, "IsInteractingWithObject") && Time.time < until;) yield return null;
         Assert.AreEqual(!before, P(lamp, "IsOn"));
         Empty(manager);
@@ -355,9 +358,18 @@ public class AdaptiveInteractionContextTests
         Assert.AreSame(door, P(controller, "ActiveTarget"));
         Expect(Context(manager), "InteractionType", "ObjectInteraction");
         Assert.AreSame(door, P(Context(manager), "ObjectTarget"));
-        Assert.That((string)P(Result(manager), "BaseAnimationState"), Is.EqualTo("Base Layer.DoorPush").Or.EqualTo("Base Layer.DoorPull"));
-        for (float until = Time.time + 10f; (bool)P(controller, "IsInteractingWithObject") && Time.time < until;) yield return null;
-        Assert.IsTrue((bool)P(door, "IsOpen"));
+        Assert.AreEqual("Base Layer.ObjectInteraction", P(Result(manager), "BaseAnimationState"));
+        var hazard = player.GetComponent("PlayerFireHazardHandler");
+        bool entered = false, moving = false;
+        var animator = player.GetComponent<Animator>();
+        for (float until = Time.time + 10f; (bool)P(controller, "IsInteractingWithObject") && Time.time < until;)
+        {
+            entered |= animator.GetCurrentAnimatorStateInfo(0).IsName("Base Layer.ObjectInteraction");
+            moving |= (bool)P(door, "IsMoving");
+            yield return null;
+        }
+        Assert.IsTrue((bool)P(door, "IsOpen"), $"{door.name} entered={entered} moving={moving} " +
+            $"fireHits={P(hazard, "CurrentFireHits")} hazard={P(hazard, "State")} active={P(controller, "IsInteractingWithObject")}");
         Empty(manager);
     }
 }

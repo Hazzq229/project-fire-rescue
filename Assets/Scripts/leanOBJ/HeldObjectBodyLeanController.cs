@@ -146,7 +146,8 @@ namespace TA.AdaptiveAnimation
             {
                 var hose = hoseGrip.Hose;
                 float pressure = hose.Pressure;
-                targetAngle = pressure * (carryRole == CarryRole.Front ? 9f : 4f);
+                // Both demo stations brace against the same pressure front.
+                targetAngle = pressure * (hoseGrip.Presentation || carryRole == CarryRole.Front ? 9f : 4f);
                 targetEffort = Vector3.Cross(Vector3.up, hose.GetPlayerVelocity(interactionController)) *
                     (1.4f / (1f + pressure * .75f));
                 loadPose = false;

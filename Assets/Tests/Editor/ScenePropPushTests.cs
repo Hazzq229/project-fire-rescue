@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 
 public class ScenePropPushTests
 {
-    protected virtual string Scene => "Assets/Scenes/Gameloop_IJUN.unity";
+    protected virtual string Scene => "Assets/Scenes/Gameloop_Demo_IJUN.unity";
     const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     static Type T(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).First(t => t != null);
     static Component C(GameObject go, string type) => go.GetComponent(T(type));

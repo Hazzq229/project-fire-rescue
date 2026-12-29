@@ -301,16 +301,21 @@ public class CylinderGripTests
         wall.name = "Extinguisher audit wall";
         wall.transform.SetPositionAndRotation(origin.position + origin.forward * .45f, Quaternion.LookRotation(origin.forward));
         wall.transform.localScale = new Vector3(1f, 1f, .04f); Physics.SyncTransforms();
-        Keys("G"); yield return Wait(.08f); Keys(); yield return Wait(.3f);
+        Keys("G"); yield return Wait(.38f);
         Assert.IsTrue((bool)P(water, "IsShooting"), "The real Tool input must start spraying");
         Assert.That((float)Call(fire, "GetIntensity"), Is.EqualTo(1f).Within(.0001f), "A wall must block extinguishing");
         UnityEngine.Object.Destroy(wall); yield return Wait(.5f);
         Assert.Less((float)Call(fire, "GetIntensity"), .9f, "The saved tool must reduce an unobstructed fire");
         Assert.Greater(Convert.ToUInt32(P(effect, "aliveParticleCount")), 0u, "The assigned graph must emit a visible spray");
+        Keys(); yield return Wait(.1f);
+        Assert.IsFalse((bool)P(water, "IsShooting"), "Releasing Tool must stop spraying");
+        Keys("G"); yield return Wait(.12f);
+        Assert.IsTrue((bool)P(water, "IsShooting"), "Holding Tool again must resume spraying");
         CheckContacts(player, item, provider);
         CooperativeHoseTests.Capture("Temp/Extinguisher-Bug-Audit-2026-11-16.png", player.transform.position + Vector3.up * .4f);
         Call(actor, "ReleaseHeldObject"); yield return Wait(.15f);
         Assert.IsFalse((bool)P(water, "IsShooting"), "Dropping the extinguisher must stop spraying");
+        Keys();
         Assert.IsFalse((bool)P(actor, "ExternalInteractionLocked"));
         UnityEngine.Object.Destroy(target);
     }

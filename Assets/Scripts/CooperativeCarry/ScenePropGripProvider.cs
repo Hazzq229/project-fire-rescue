@@ -12,6 +12,7 @@ namespace TA.AdaptiveAnimation
         private bool surfaceRequired;
         private Vector3 backA, backB, frontA, frontB;
         public bool HasSurfaceGrips { get; private set; }
+        internal bool IsConfigured => shape;
         public float GripHeight => gripY;
         public Vector3 SingleGripCenter => (backA + backB) * .5f;
 
@@ -41,9 +42,42 @@ namespace TA.AdaptiveAnimation
                 Debug.LogWarning("No readable, reachable end-surface grip pair for " + name, this);
         }
 
+        internal bool ConfigureTableEnds(BoxCollider collider, float height, bool fitSurface = true)
+        {
+            shape = collider;
+            cooperative = true;
+            surfaceRequired = fitSurface;
+            gripY = height;
+            HasSurfaceGrips = fitSurface && FitSurface(.292f);
+            if (fitSurface && !HasSurfaceGrips)
+            {
+                Configure(collider, height, true, true);
+                return false;
+            }
+
+            // The office desk has a non-readable mesh. Its lip starts 10 cm below the top.
+            // Keep its feet clear of the tiled floor without raising the wrists past the shoulders.
+            float wristHeight = gripY + .012f;
+            if (!fitSurface)
+            {
+                wristHeight = shape.size.y * .5f - .10f;
+                gripY = Mathf.Min(wristHeight, .18f);
+                frontA = backB = Vector3.right * .292f;
+                frontB = backA = Vector3.left * .292f;
+            }
+            // Target the wrists behind the contact so the fingers meet the rounded lip.
+            Vector3 Wrist(Vector3 point, float sign) => new Vector3(point.x,
+                shape.center.y + wristHeight, shape.center.z + sign * (shape.size.z * .5f + .078f));
+            frontA = Wrist(frontA, 1f);
+            frontB = Wrist(frontB, 1f);
+            backA = Wrist(backA, -1f);
+            backB = Wrist(backB, -1f);
+            return true;
+        }
+
         // Cache contact points in object space once. Physics convex hulls can bridge
         // the empty space between table legs, so use the original visible triangles.
-        private bool FitSurface()
+        private bool FitSurface(float halfSpread = .14f)
         {
             var triangles = new List<Triangle>();
             foreach (var renderer in GetComponentsInChildren<MeshRenderer>(true))
@@ -61,7 +95,7 @@ namespace TA.AdaptiveAnimation
             if (triangles.Count == 0) return false;
             // Search near the old height first, but reject surfaces deep inside the
             // bounding volume. This selects the keyboard edge or tabletop edge.
-            float initialWidth = Mathf.Min(.14f, shape.size.x * .45f);
+            float initialWidth = Mathf.Min(halfSpread, shape.size.x * .45f);
             for (int widthStep = 0; widthStep < 3; widthStep++)
             {
                 float width = initialWidth * (1f - widthStep * .15f);

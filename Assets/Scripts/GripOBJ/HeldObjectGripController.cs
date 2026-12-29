@@ -54,6 +54,8 @@ namespace TA.AdaptiveAnimation
 
         private Liftable trackedObject;
         private GripPointProvider provider;
+        internal float DemoShoulderSupport => provider is SurvivorGripProvider && interactionController &&
+            interactionController.ResponsiveCarry ? currentWeight : 0f;
         internal bool UsesOverheadSupport => provider is OverheadSurvivorGrip && currentWeight > 0f;
         internal float LowOverheadSupportWeight
         {
@@ -66,6 +68,28 @@ namespace TA.AdaptiveAnimation
         }
         private bool hasSavedTargets;
         private bool acceptedReach;
+        private bool hosePoseActive;
+        private Vector2 leftArmWeights, rightArmWeights;
+
+        // Keep position IK pinned, but let the Blender clip contribute the
+        // elbow bend and wrist rotation instead of inheriting the last prop's grip.
+        private void SetHosePose(bool active)
+        {
+            if (active == hosePoseActive) return;
+            hosePoseActive = active;
+            SetHoseWeights(leftArmIK, active, ref leftArmWeights);
+            SetHoseWeights(rightArmIK, active, ref rightArmWeights);
+        }
+
+        private static void SetHoseWeights(TwoBoneIKConstraint arm, bool active, ref Vector2 saved)
+        {
+            if (!arm) return;
+            var data = arm.data;
+            if (active) saved = new Vector2(data.hintWeight, data.targetRotationWeight);
+            data.hintWeight = active ? saved.x * .45f : saved.x;
+            data.targetRotationWeight = active ? 0f : saved.y;
+            arm.data = data;
+        }
         private bool warnedSetup;
         private Vector3 savedLeftLocal;
         private Vector3 savedRightLocal;
@@ -84,6 +108,7 @@ namespace TA.AdaptiveAnimation
 
         private void OnDisable()
         {
+            SetHosePose(false);
             currentWeight = 0f;
             if (carryRig) carryRig.weight = 0f;
             status = "Pengendali nonaktif";
@@ -179,6 +204,7 @@ namespace TA.AdaptiveAnimation
             }
 
             acceptedReach = true;
+            SetHosePose(provider is HoseGripProvider);
             left.target.position = leftPoint;
             right.target.position = rightPoint;
             Transform playerSpace = interactionController.transform;
@@ -212,6 +238,7 @@ namespace TA.AdaptiveAnimation
                 Time.deltaTime / Mathf.Max(0.01f, blendOutDuration));
             carryRig.weight = currentWeight;
             status = reason;
+            if (currentWeight <= 0f) SetHosePose(false);
         }
 
         private void UpdateGripRotation(TwoBoneIKConstraintData left,

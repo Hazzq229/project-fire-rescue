@@ -104,6 +104,20 @@ namespace TA.AdaptiveAnimation
                 boxCollider.size = bounds.size;
                 surfaceBounds = bounds;
                 hasVisualBounds = true;
+                if (gameObject.scene.name == "AdaptiveAnimation_Demo" &&
+                    (name == "Demo_Box_Blue" || name == "Demo_Box_Red") &&
+                    fitMode == GripFitMode.Manual && gripDepth == 0f &&
+                    TryGetComponent<HInteractions.StableCarryAttachment>(out var carry))
+                {
+                    // Lower the lid below the muzzle and swing the base away from the torso.
+                    // Keep both wrist targets fixed by pivoting around the near-face grip line.
+                    const float upperGrip = .92f;
+                    Vector3 oldGrip = bounds.center + new Vector3(0f, (gripHeight - .5f) * bounds.size.y, -bounds.extents.z);
+                    Vector3 newGrip = oldGrip + Vector3.up * ((upperGrip - gripHeight) * bounds.size.y);
+                    carry.RebaseGrip(Vector3.Scale(oldGrip, transform.lossyScale),
+                        Vector3.Scale(newGrip, transform.lossyScale), Quaternion.Euler(-10f, 0f, 0f));
+                    gripHeight = upperGrip;
+                }
             }
             surface = triangles.ToArray();
         }

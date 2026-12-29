@@ -92,6 +92,9 @@ namespace TA.AdaptiveAnimation
         private Transform upperArmL, forearmL, handL;
         private Transform upperArmR, forearmR, handR;
 
+        private bool? demo;
+        internal bool IsDemo => demo ??= InteractionController.SupportsResponsiveCarry(gameObject.scene.path);
+        private Collider[] fallContacts;
         public float LateralSpacing => lateralSpacing;
         public float SurvivorForwardOffset => survivorForwardOffset;
         public float CarriedRootHeightOffset => carriedRootHeightOffset;
@@ -111,6 +114,84 @@ namespace TA.AdaptiveAnimation
             survivor = GetComponent<VictimAI>();
             if (!visual) visual = GetComponentInChildren<Animator>(false);
             CacheBones();
+        }
+
+        internal bool CanLieHere(Rigidbody root)
+        {
+            fallContacts ??= new Collider[16];
+            return OverheadSurvivorGrip.FallFits(root, root.position, root.rotation, ref fallContacts);
+        }
+
+        // Plan once, before Collapse moves the mesh away from its upright physics capsule.
+        internal void PrepareFall(Rigidbody root)
+        {
+            fallContacts ??= new Collider[16];
+            var start = root.position;
+            var yaw = root.rotation;
+            // Reserve both shoulder positions and the approach between them. Each rescuer
+            // has a 0.32 m capsule, with extra room for the alignment sweep.
+            var stance = new Bounds(new Vector3(0f, .32f, -survivorForwardOffset),
+                new Vector3(2f * (lateralSpacing + .40f), 1.52f, .80f));
+            // In the furnished office a clear landing can still leave a bookcase
+            // between the pickup point and a rescuer's shoulder stance.
+            bool checkApproach = gameObject.scene.path == "Assets/Scenes/Gameloop_Demo.unity";
+            bool hasFallback = false;
+            Vector3 landing = start;
+            Quaternion heading = yaw;
+            for (int ring = 0; ring <= 8; ring++)
+            {
+                for (int i = 0; i < (ring == 0 ? 1 : 8); i++)
+                {
+                    Vector3 offset = Quaternion.Euler(0f, 45f * i, 0f) * Vector3.forward * (.2f * ring);
+                    if (ring > 0 && root.SweepTest(offset.normalized, out _, offset.magnitude,
+                        QueryTriggerInteraction.Ignore)) continue;
+                    Vector3 point = start + offset;
+                    for (int turn = 0; turn < 16; turn++)
+                    {
+                        int step = (turn + 1) / 2 * (turn % 2 == 0 ? -1 : 1);
+                        Quaternion facing = Quaternion.AngleAxis(step * 22.5f, Vector3.up) * yaw;
+                        if (OverheadSurvivorGrip.TouchesWall(root, point, facing, stance, ref fallContacts) ||
+                            !OverheadSurvivorGrip.FallFits(root, point, facing, ref fallContacts)) continue;
+                        if (!hasFallback)
+                        {
+                            landing = point;
+                            heading = facing;
+                            hasFallback = true;
+                        }
+                        if (checkApproach && ApproachBlocked(root, point, facing)) continue;
+                        Land(point, facing);
+                        return;
+                    }
+                }
+            }
+            // A wall-safe pose still takes priority if every approach has loose props.
+            if (hasFallback) Land(landing, heading);
+
+            void Land(Vector3 point, Quaternion facing)
+            {
+                root.position = point;
+                root.rotation = facing;
+                transform.SetPositionAndRotation(point, facing);
+            }
+        }
+
+        private bool ApproachBlocked(Rigidbody root, Vector3 point, Quaternion facing)
+        {
+            // Cover the route from the lying torso to both stances. Ignore floor
+            // clutter and the players themselves, who may already be approaching.
+            Vector3 center = point + facing * new Vector3(0f, .32f, -.53f);
+            Vector3 half = new Vector3(lateralSpacing + .39f, .72f, 1f);
+            int count = Physics.OverlapBoxNonAlloc(center, half, fallContacts, facing,
+                ~0, QueryTriggerInteraction.Ignore);
+            if (count == fallContacts.Length) return true;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = fallContacts[i];
+                var other = hit.attachedRigidbody;
+                if (other && other != root && hit.bounds.max.y > point.y - .36f &&
+                    !other.GetComponent<InteractionController>()) return true;
+            }
+            return false;
         }
 
         private void CacheBones()
@@ -170,6 +251,8 @@ namespace TA.AdaptiveAnimation
         {
             if (!team || !visual) return;
             bool supported = team.Holders.Count == 2;
+            // Once released, a repeated animation sample is not a procedural write to undo.
+            if (!supported && drapeWeight <= .001f && IsDemo) return;
             drapeWeight = Mathf.MoveTowards(drapeWeight, supported ? 1f : 0f, Mathf.Min(Time.deltaTime, 0.05f) * blendSpeed);
             if (drapeWeight <= 0.001f)
             {

@@ -40,7 +40,7 @@ public class GameplayFlowAuditTests
         .GetMethod("ResetKeyboard", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
     static IEnumerator Wait(float seconds)
     {
-        for (float until = Time.time + seconds; Time.time < until;)
+        for (float until = Time.unscaledTime + seconds; Time.unscaledTime < until;)
             yield return null;
     }
     static IEnumerator Press(string key)
@@ -177,6 +177,217 @@ public class GameplayFlowAuditTests
         Assert.IsTrue((bool)SessionCall("IsJoined", 0));
         Assert.IsTrue((bool)SessionCall("IsJoined", 1));
         yield return AssertKeyboardNavigation(Panel(menu, "selectCharacterPanel"));
+    }
+
+    [UnityTest]
+    public IEnumerator DirectSpawnUsesIndependentHoseAndActionBindings()
+    {
+        SessionCall("Reset");
+        EditorSceneManager.OpenScene("Assets/Scenes/Gameloop_Demo.unity");
+        yield return new EnterPlayMode();
+        ReleaseKeyboard(); yield return Wait(.4f);
+        AssertKeyboardPlayers();
+        var p1 = GameObject.Find("Player1").GetComponent(T("HPlayer.LocalPlayerInput"));
+        var p2 = GameObject.Find("Player2").GetComponent(T("HPlayer.LocalPlayerInput"));
+        var update = T("UnityEngine.InputSystem.InputSystem").GetMethod("Update", Type.EmptyTypes);
+        Keys("J", "Period", "F", "RightShift"); update.Invoke(null, null);
+        Assert.IsTrue((bool)P(p1, "IsReady") && (bool)P(p2, "IsReady"));
+        Assert.IsTrue((bool)P(p2, "DoorPressed"));
+        Assert.IsFalse((bool)P(p1, "DoorPressed"));
+        Assert.Less(((Vector2)P(p1, "HoseAim")).x, -.9f);
+        Assert.Greater(((Vector2)P(p2, "HoseAim")).x, .9f);
+        Assert.IsTrue((bool)P(p1, "GrabHeld"));
+        Assert.IsFalse((bool)P(p2, "GrabHeld"));
+        Keys("Comma", "Enter"); update.Invoke(null, null);
+        Assert.Less(((Vector2)P(p2, "HoseAim")).x, -.9f);
+        Assert.IsTrue((bool)P(p2, "ToolHeld"));
+        Assert.IsFalse((bool)P(p1, "ToolHeld"));
+        Keys("P"); update.Invoke(null, null);
+        Assert.Less(((Vector2)P(p2, "HoseAim")).x, -.9f, "Keep the demo aim binding");
+        Assert.IsFalse((bool)P(p2, "ToolHeld"));
+        Keys();
+    }
+
+    [UnityTest]
+    public IEnumerator TutorialRequiresTwoPlayersAndLoadsAdaptiveDoorBindings()
+    {
+        EditorSceneManager.OpenScene(MenuScene);
+        yield return new EnterPlayMode();
+        ReleaseKeyboard(); yield return Wait(.3f);
+        yield return Press("Enter");
+        var tutorial = (Component)F(Menu(), "tutorialButton");
+        yield return Press("W");
+        Assert.IsFalse((bool)P(tutorial, "interactable"));
+        yield return Press("UpArrow");
+        Assert.IsTrue((bool)P(tutorial, "interactable"));
+        Call(tutorial, "Select");
+        Assert.AreSame(tutorial.gameObject, Selected());
+        yield return Press("Enter");
+        yield return Wait(.7f);
+        Assert.AreEqual("AdaptiveAnimation_Demo", UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+        foreach (string name in new[] { "Player1", "Player2" })
+        {
+            var player = GameObject.Find(name);
+            Assert.NotNull(player);
+            Assert.IsNotNull(player.GetComponent("AdaptiveDoorReach"));
+            Assert.IsNotNull(player.GetComponent(T("TA.AdaptiveAnimation.AdaptiveAnimationManager")));
+            Assert.IsTrue((bool)P(player.GetComponent(T("HPlayer.LocalPlayerInput")), "IsReady"));
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator IjunBuildSceneStartsWithRoundControlsAndAdaptivePlayers()
+    {
+        SessionCall("Reset");
+        const string path = "Assets/Scenes/Gameloop_Demo_IJUN.unity";
+        Assert.IsTrue(EditorBuildSettings.scenes.Any(s => s.enabled && s.path == path &&
+            s.guid.ToString() == AssetDatabase.AssetPathToGUID(path)));
+        EditorSceneManager.OpenScene(path);
+        yield return new EnterPlayMode();
+        ReleaseKeyboard();
+        yield return Wait(.8f);
+        AssertKeyboardPlayers("Gameloop_Demo_IJUN");
+        var manager = GameManager();
+        Assert.AreEqual("Playing", P(manager, "CurrentState").ToString());
+        Assert.IsTrue((bool)F(manager, "autoCreateRoundUI"));
+        Assert.IsNotNull(Object.FindObjectOfType(T("UnityEngine.InputSystem.UI.InputSystemUIInputModule")));
+        Assert.IsNull(Object.FindObjectOfType(T("UnityEngine.EventSystems.StandaloneInputModule")));
+        Assert.IsNotNull(GameObject.Find("BadakSurvivor"));
+        var hose = GameObject.Find("HoseNozzle").GetComponent(T("TA.AdaptiveAnimation.CooperativeFireHose"));
+        Assert.IsTrue((bool)F(hose, "showWorldPressureBar"));
+        Assert.That((float)F(hose, "pressureRise"), Is.EqualTo(.5f));
+        foreach (string name in new[] { "Player1", "Player2" })
+        {
+            var player = GameObject.Find(name);
+            Assert.IsNotNull(player.GetComponent(T("TA.AdaptiveAnimation.AdaptiveAnimationManager")));
+            Assert.IsTrue((bool)P(player.GetComponent(T("HPlayer.LocalPlayerInput")), "IsReady"));
+            Assert.IsTrue(player.GetComponent<Animator>().HasState(0, Animator.StringToHash("Base Layer.ObjectInteraction")));
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator StartWaitsForBothKeyboardPlayersAndPreservesTheirAssignments()
+    {
+        EditorSceneManager.OpenScene(MenuScene);
+        yield return new EnterPlayMode();
+        ReleaseKeyboard(); yield return Wait(.3f);
+        yield return Press("Enter");
+        var menu = Menu();
+        var start = (Component)F(menu, "startGameButton");
+        Assert.AreEqual("Rubah", P(F(menu, "characterNameLabel"), "text"));
+        Assert.AreEqual("Kucing", P(F(menu, "characterNameLabelP2"), "text"));
+        yield return Press("W");
+        Assert.IsFalse((bool)P(start, "interactable"));
+        Assert.IsFalse((bool)P(F(menu, "tutorialButton"), "interactable"));
+        yield return Press("UpArrow");
+        Assert.AreSame(start.gameObject, Selected());
+        Assert.IsTrue(((Behaviour)start.GetComponent(T("UnityEngine.UI.Outline"))).enabled);
+        StringAssert.Contains("WASD", (string)P(F(menu, "player1JoinStatusLabel"), "text"));
+        StringAssert.Contains("Panah", (string)P(F(menu, "player2JoinStatusLabel"), "text"));
+        yield return Press("Enter");
+        yield return Wait(.5f);
+        AssertKeyboardPlayers();
+    }
+
+    static void AssertKeyboardPlayers(string expectedScene = "Gameloop_Demo")
+    {
+        Assert.AreEqual(expectedScene, UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+        for (int i = 0; i < 2; i++)
+        {
+            var actor = GameObject.Find("Player" + (i + 1));
+            Assert.NotNull(actor);
+            var input = actor.GetComponent(T("UnityEngine.InputSystem.PlayerInput"));
+            Assert.AreEqual(i == 0 ? "KeyboardWASD" : "KeyboardArrows", P(input, "currentControlScheme"));
+            Assert.AreEqual(i, P(SessionCall("GetPlayer", i), "CharacterIndex"));
+            var slot = actor.GetComponent(T("TA.AdaptiveAnimation.CharacterModelSlot"));
+            Assert.AreEqual(i == 0 ? "Rubah_P1" : "Kucing", ((GameObject)F(slot, "appliedModel")).name);
+            Assert.NotNull(actor.GetComponent(T("TA.AdaptiveAnimation.AdaptiveAnimationManager")));
+        }
+    }
+
+    static Component GameManager() => (Component)Object.FindObjectOfType(T("GameManager"));
+    static Component[] Victims(Component manager) => ((IList)F(manager, "activeVictims")).Cast<Component>().ToArray();
+    static string Text(Component manager, string field) => (string)P(F(manager, field), "text");
+
+    static void AssertResult(Component manager, string state, string title, string detail)
+    {
+        Assert.AreEqual(state, P(manager, "CurrentState").ToString());
+        Assert.AreEqual(0f, Time.timeScale);
+        Assert.IsTrue(Panel(manager, "endScreenPanel").activeInHierarchy);
+        Assert.AreEqual(title, Text(manager, "endTitleText"));
+        StringAssert.Contains(detail, Text(manager, "endSummaryText"));
+        Assert.AreSame(F(manager, "endRestartButton"), AssertUsableSelection(Panel(manager, "endScreenPanel")));
+    }
+
+    [UnityTest]
+    public IEnumerator RecoveryFinishesBeforeVictoryThenRestartAndLossReturnToMenu()
+    {
+        EditorSceneManager.OpenScene(MenuScene);
+        yield return new EnterPlayMode();
+        ReleaseKeyboard(); yield return Wait(.3f);
+        yield return Press("Enter");
+        yield return Press("W");
+        yield return Press("UpArrow");
+        yield return Press("Enter");
+        yield return Wait(.5f);
+        AssertKeyboardPlayers();
+        var manager = GameManager();
+        var victims = Victims(manager);
+        Assert.AreEqual(2, victims.Length);
+        Assert.IsFalse(((Component)F(manager, "stateText")).gameObject.activeInHierarchy);
+        yield return Press("Escape");
+        Assert.IsTrue(Panel(Menu(), "pausePanel").activeInHierarchy);
+        yield return Press("Escape");
+        Assert.AreEqual(1f, Time.timeScale);
+
+        // Drive only the delivery event. Both saved rigs must play their real recovery.
+        manager.GetType().GetField("currentFireDamage", Flags).SetValue(manager, 299f);
+        manager.GetType().GetField("damageIncreaseRate", Flags).SetValue(manager, 0f);
+        foreach (var victim in victims)
+        {
+            victim.GetType().GetField("isSafe", Flags).SetValue(victim, true);
+            Call(victim, "ShowState", Enum.Parse(F(victim, "currentState").GetType(), "Recovering"));
+        }
+        yield return null;
+        Assert.AreEqual("Victory", P(manager, "CurrentState").ToString());
+        Assert.AreEqual(1f, Time.timeScale);
+        Assert.AreEqual("API 99%", Text(manager, "runtimeDamageLabel"));
+        float deadline = Time.realtimeSinceStartup + 12f;
+        while (Time.timeScale > 0 && Time.realtimeSinceStartup < deadline) yield return null;
+        foreach (var victim in victims)
+        {
+            Assert.AreEqual("Rescued", F(victim, "currentState").ToString());
+            var animator = victim.GetComponentInChildren<Animator>();
+            Assert.IsFalse(animator.IsInTransition(0));
+            Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("Base Layer.Idle"));
+        }
+        AssertResult(manager, "Victory", "MISI BERHASIL!", "2 / 2");
+        yield return Press("Escape");
+        Assert.IsFalse(Panel(Menu(), "pausePanel").activeInHierarchy);
+        Assert.AreEqual(0f, Time.timeScale);
+        yield return Press("Enter");
+        yield return Wait(.5f);
+        Assert.IsTrue(manager == null, "Restart must unload the completed round");
+        AssertKeyboardPlayers();
+        manager = GameManager();
+        Assert.AreEqual(1f, Time.timeScale);
+        Assert.AreEqual("Playing", P(manager, "CurrentState").ToString());
+        Assert.AreEqual("0", Text(manager, "victimRescuedText"));
+        var casualty = Victims(manager)[0];
+        Call(casualty, "ApplyFireDamage", 10000f);
+        yield return null;
+        Assert.AreEqual("Downed", F(casualty, "currentState").ToString());
+        Assert.AreEqual("Playing", P(manager, "CurrentState").ToString());
+        Call(casualty, "DieFromFire");
+        yield return null;
+        AssertResult(manager, "GameOver", "MISI GAGAL", "tidak tertolong");
+        yield return Press("RightArrow");
+        Assert.AreSame(((Component)F(manager, "endMainMenuButton")).gameObject, Selected());
+        yield return Press("Enter");
+        yield return Wait(.5f);
+        Assert.AreEqual(MenuScene, UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
+        Assert.AreEqual(1f, Time.timeScale);
+        Assert.IsTrue(Panel(Menu(), "introPanel").activeInHierarchy);
     }
 
     [UnityTest]

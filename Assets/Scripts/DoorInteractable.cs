@@ -19,11 +19,13 @@ namespace HGame.Objects
         [SerializeField, Min(.1f)] private float interactionReach = 1.1f;
         [SerializeField, Min(.1f)] private float closingClearance = .4f;
 
+        internal Transform Hinge => hingeBody ? hingeBody.transform : null;
         public float InteractionReach => interactionReach;
+        internal bool SideStepClose { get; set; }
 
-        public float SelectionDistanceSquared(Vector3 position, int side)
+        public float SelectionDistanceSquared(Vector3 position, int side, Transform point = null)
         {
-            var point = GetInteractionPoint(side);
+            if (!point) point = GetInteractionPoint(side);
             if (!point || (side == 0) != IsFrontSide(position)) return float.PositiveInfinity;
             Vector3 near = point.position - position;
             near.y = 0f;
@@ -58,6 +60,7 @@ namespace HGame.Objects
         private float leafRadius;
         private float elapsed;
         private float duration;
+        private bool reboundOnOpen, adaptivePush;
         private MonoBehaviour owner;
 
         private void Awake()
@@ -101,10 +104,24 @@ namespace HGame.Objects
                 ActiveDoors.Add(this);
         }
 
-        public Transform GetInteractionPoint(bool front)
+        public Transform GetInteractionPoint(bool front) => PointForSide(front, SideStepClose);
+
+        // A carrier keeps both hands on the load and uses the original path around the leaf.
+        internal Transform GetCarryPoint(bool front) => PointForSide(front, false);
+
+        private Transform PointForSide(bool front, bool sideStep)
         {
             if (IsOpen && front != openedFromFront && oppositeClosePoint)
             {
+                if (sideStep)
+                {
+                    // Pull back along the frame instead of circling behind an open leaf near furniture.
+                    var point = front ? closedFrontPoint : closedBackPoint;
+                    var along = Vector3.ProjectOnPlane(closedRotation * localLeafTip, Vector3.up).normalized;
+                    float shift = leafRadius + closingClearance - Vector3.Dot(point.position - hingeBody.position, along);
+                    oppositeClosePoint.SetPositionAndRotation(point.position + along * shift, point.rotation);
+                    return oppositeClosePoint;
+                }
                 // The opposite operator stands beyond the open leaf's tip, outside its closing arc.
                 Vector3 radial = hingeBody.rotation * localLeafTip;
                 radial.y = 0f;
@@ -126,20 +143,17 @@ namespace HGame.Objects
             return Vector3.Dot(delta, axis) <= 0f;
         }
 
-        public override string AnimationFor(bool nextState, int pointIndex) =>
-            nextState || (pointIndex == 0) != openedFromFront ? "DoorPush" : "DoorPull";
-
-        public bool TryGetClosingWaypoint(Vector3 from, out Vector3 waypoint)
+        public bool TryGetClosingWaypoint(Vector3 from, out Vector3 waypoint, bool carrying = false)
         {
             waypoint = from;
             bool front = IsFrontSide(from);
-            if (!IsOpen || front == openedFromFront) return false;
+            if ((!carrying && SideStepClose) || !IsOpen || front == openedFromFront) return false;
             Vector3 radial = hingeBody.rotation * localLeafTip;
             radial.y = 0f;
             radial.Normalize();
             Vector3 normal = Vector3.Cross(Vector3.up, radial);
             float side = Vector3.Dot(from - hingeBody.position, normal) >= 0f ? 1f : -1f;
-            waypoint = GetInteractionPoint(front).position + normal * side * (closingClearance + .2f);
+            waypoint = GetCarryPoint(front).position + normal * side * (closingClearance + .2f);
             waypoint.y = from.y;
             return true;
         }
@@ -178,9 +192,30 @@ namespace HGame.Objects
             fromRotation = hingeBody.rotation;
             targetRotation = targetOpen ? openedRotation : closedRotation;
             duration = Mathf.Max(0.05f, targetOpen ? openDuration : closeDuration);
+            var player = requester as HPlayer.DoorInteractionController;
+            bool gameplay = player && player.UseGameplayDoorTiming;
+            adaptivePush = targetOpen && player && player.UsesAdaptiveDoorReach;
+            reboundOnOpen = (gameplay && targetOpen) || adaptivePush;
+            if (player && player.UsesAdaptiveDoorReach) duration = targetOpen ? .22f : .52f;
+            else if (gameplay) duration = Mathf.Min(duration, .22f);
             elapsed = 0f;
             moving = true;
             return true;
+        }
+
+        private float OpeningSwing(float t)
+        {
+            // Accelerate from the hand push, brake at the stop, then rebound inside the allowed arc.
+            const float stop = .66f;
+            if (t < stop)
+            {
+                float u = t / stop;
+                // The demo palm tracks a real lever. Ease through its first few degrees before release.
+                if (adaptivePush) return u * u * u * (4f - 3f * u);
+                return u * (1f + u * (1f - u));
+            }
+            float recoil = Mathf.Sin(Mathf.PI * (t - stop) / (1f - stop));
+            return 1f - .04f * recoil * recoil;
         }
 
         private void FixedUpdate()
@@ -188,8 +223,8 @@ namespace HGame.Objects
             if (!IsMoving || !hingeBody) return;
             elapsed += Time.fixedDeltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
-            hingeBody.MoveRotation(Quaternion.Slerp(fromRotation, targetRotation,
-                Mathf.SmoothStep(0f, 1f, t)));
+            float progress = reboundOnOpen ? OpeningSwing(t) : Mathf.SmoothStep(0f, 1f, t);
+            hingeBody.MoveRotation(Quaternion.Slerp(fromRotation, targetRotation, progress));
             if (t >= 1f)
             {
                 IsOpen = targetOpen;
